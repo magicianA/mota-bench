@@ -1,0 +1,28 @@
+[project]
+name = "mota-bench"
+version = "0.1.0"
+description = "The official 50-floor Magic Tower as an agent benchmark, on Inspect AI"
+requires-python = ">=3.11"
+dependencies = [
+    # Inspect ships breaking changes between patch releases; this is the version the
+    # adapter was written and tested against.
+    "inspect-ai==0.3.289",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+# Command-line agents (Claude Code, Codex CLI, ...) in a container; also needs Docker.
+cli = ["inspect_swe==0.3.0"]
+
+[project.entry-points.inspect_ai]
+mota_bench = "mota_bench._registry"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["mota_bench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,16 @@
+{
+  "name": "mota-bench-engine",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Headless runner for the official 50-floor tower (mota-js 2.8.2 under jsdom)",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "jsdom": "26.1.0"
+  },
+  "scripts": {
+    "test": "node --test test/engine.test.js"
+  }
+}

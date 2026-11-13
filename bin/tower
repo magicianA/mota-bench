@@ -1,0 +1,4 @@
+#!/bin/sh
+# Play from a shell. The session lives in $TOWER_STATE (default: runs/manual).
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+exec node "$HERE/engine/cli.js" --tower "${TOWER_DIR:-$HERE/vendor/51}" --state "${TOWER_STATE:-$HERE/runs/manual}" "$@"

@@ -1,0 +1,10 @@
+services:
+  default:
+    build:
+      context: .
+    init: true
+    # No network at all: the agent cannot look up walkthroughs, and model calls are
+    # proxied by Inspect through the sandbox, not through the container's network.
+    network_mode: none
+    cpus: 1.0
+    mem_limit: 2gb
