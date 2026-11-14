@@ -356,7 +356,7 @@ mota-bench/
 
 ## 实现记录
 
-2026-11-12，设计稿写完的当天。用法见 [README.md](README.md) 和 [RUNNING.md](RUNNING.md)，引擎移植的细节见 [engine/README.md](engine/README.md)。
+2026-11-12，设计稿写完的当天。用法见 [README.md](README.zh-CN.md) 和 [RUNNING.md](RUNNING.md)，引擎移植的细节见 [engine/README.md](engine/README.md)。
 
 ### 定下来的事
 
@@ -386,7 +386,7 @@ mota-bench/
 
 ### 容器赛道和第一次真跑
 
-同一天晚些时候装了 Docker（Colima），容器赛道跑通了。Claude Code 用脚本化的假模型验证了管线，容器是断网的。Codex CLI 用本机已登录的账号真跑了一局到第 11 层的试点，数字在 [README.md](README.md) 里。
+同一天晚些时候装了 Docker（Colima），容器赛道跑通了。Claude Code 用脚本化的假模型验证了管线，容器是断网的。Codex CLI 用本机已登录的账号真跑了一局到第 11 层的试点，数字在 [README.md](README.zh-CN.md) 里。
 
 Codex 走账号登录时，模型请求从容器直连它自己的后端，不经过 Inspect。后果有两个：Inspect 的 token 和费用上限管不到它，只剩时间上限；容器必须联网，题面里禁止用网络这一条就只能靠事后查会话记录。这一局查下来 shell 调用是 0 次。
 

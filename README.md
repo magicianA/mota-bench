@@ -1,39 +1,43 @@
 # mota-bench
 
-让 agent 玩 h5mota 上的官方[《50层魔塔》](https://h5mota.com/tower/?name=51)，看它能爬到第几层。评测跑在 [Inspect AI](https://inspect.aisi.org.uk/) 上，裁判是这座塔自带的 mota-js 引擎。
+English | [中文](README.zh-CN.md)
 
-做法仿照 [baba-is-harbor](https://github.com/stared/baba-is-harbor)：真引擎当裁判，状态就是动作历史，agent 能用引擎但读不到引擎和关卡数据。设计上的取舍在 [DESIGN.md](DESIGN.md)，每条命令怎么跑在 [RUNNING.md](RUNNING.md)。
+An agent plays the official [50-floor Magic Tower](https://h5mota.com/tower/?name=51) from h5mota, and the benchmark measures how high it climbs. Evaluation runs on [Inspect AI](https://inspect.aisi.org.uk/). The referee is the tower's own mota-js engine.
 
-仓库里没有任何游戏内容。塔的脚本和素材版权属于原作者和复刻组，由脚本下载到本地的 `vendor/`，不进仓库。
+The approach follows [baba-is-harbor](https://github.com/stared/baba-is-harbor): the real engine is the referee, the state of a game is its action history, and the agent can use the engine without being able to read it or the level data.
 
-## 现在的状态
+This repository contains no game content. The tower's scripts and assets belong to their authors and the remake team. A script downloads them into `vendor/`, which is not committed.
 
-能用的部分：
+The longer documents are in Chinese: design decisions in [DESIGN.md](DESIGN.md), every command in [RUNNING.md](RUNNING.md), and notes on porting the engine in [engine/README.md](engine/README.md).
 
-- 官方塔的引擎在 Node 里无界面运行，回放录像、导出状态。
-- 交互命令 `tower`：走位、瞬移、用道具、楼层传送、回答选项，撤销和存读档不限次数。
-- 裁判：新开一个引擎进程，从头回放录像，报告最高楼层、是否通关、通关生命值、每层首次到达时的属性。
-- Inspect 任务 `mota50`：模型通过三个工具玩游戏，支持时间、token、费用上限，崩溃后可以从断点续跑。
-- 容器赛道 `mota50_cli`：Claude Code、Codex CLI 这类命令行 agent 在容器里玩，游戏工具由 Inspect 桥接进去。Codex 可以直接用本机已登录的账号。
-- 观战页：在浏览器里把原版游戏跑起来，按这一局的录像驱动，看到的就是游戏本来的画面。旁边是 agent 的实时输出，可以拖时间轴回放。
+## Status
 
-验证到什么程度：
+What works:
 
-- 塔的离线包里带着复刻组自己的存档，其中一个是打到第 41 层的真人游玩记录，1975 步。把它的录像从头回放，终态和存档逐项一致（属性、道具、标记、51 张地图）。
-- 在真实浏览器里跑原版游戏，回放同一条录像，规范化状态的哈希和无头引擎完全相同。
-- 找了一个没看过实现的模型只凭题面和命令行去玩，62 条命令打到第 6 层，没有遇到引擎错误。它指出的接口问题已经改掉。
-- 容器赛道用 Codex CLI 真跑过一局，目标第 11 层：gpt-6.1-sol、推理强度 high，13 分 17 秒到达，82 条命令，录像 694 步，310 万 token，裁判判定录像有效。这是目前唯一一局真实模型的数据。
-- 观战页里的原版游戏和裁判对过：这一局 82 条命令，逐条走和逐条读档两种方式，每一帧的楼层、属性、位置、录像长度都和服务端一致。
+- The official tower's engine runs headless in Node, replays recordings and exports state.
+- The `tower` command: walking, teleporting, items, flying between floors, answering choices, with unlimited undo, save and load.
+- The referee: a fresh engine process replays a recording from the start and reports the highest floor, whether the game was won, the hp at the win, and the stats on first arrival at each floor.
+- The Inspect task `mota50`: the model plays through three tools, with time, token and cost limits, and can resume from a checkpoint after a crash.
+- The container track `mota50_cli`: command-line agents such as Claude Code and Codex CLI play inside a container, with the game tool bridged in by Inspect. Codex can use the Codex login already on the host.
+- The viewer: a local web page that runs the original game in the browser and drives it with a session's recording, so what you see is the game's own screen. The agent's output is shown next to it, live, and a timeline lets you replay.
 
-还没做到的：
+How far it has been checked:
 
-- 走 API 的模型没有跑过，这台机器上没有 API key。`mota50` 的端到端测试用的是脚本化的假模型，容器赛道里 Claude Code 也只用假模型验证了管线。
-- 一局全塔要多少时间和钱，仍然没有数据。到第 11 层的那一局不能直接外推，后面的楼层要算的东西多得多。
-- Codex 是靠写小段脚本来调工具的，题面里不许写程序去搜的规则对它没有强制力，见 [RUNNING.md](RUNNING.md)。
+- The tower's offline package ships with the remake team's own saves. One is a human game up to floor 41, 1975 actions long. Replaying its recording from the start gives a final state identical to the save: stats, items, flags and all 51 maps.
+- The same recording replayed in a real browser, in the original game, gives the same hash of the normalised state as the headless engine.
+- A model that had not seen the implementation played from the task prompt and the command line alone: 62 commands to floor 6, with no engine error. The interface problems it pointed out are fixed.
+- One real run on the container track, Codex CLI with a target of floor 11: gpt-6.1-sol at high reasoning effort reached it in 13 minutes 17 seconds, with 82 commands, a recording of 694 actions and 3.1 million tokens. The referee accepted the recording.
+- The original game inside the viewer was checked against the referee on that run: for all 82 commands, both when walking command by command and when jumping to each one, floor, stats, position and recording length matched the server.
 
-## 快速开始
+Not done:
 
-需要 Node 20 以上、[uv](https://docs.astral.sh/uv/)、Python 3.11 以上。
+- No run with a model behind an API. The machine this was written on has no API key. The end-to-end tests of `mota50` use a scripted mock model, and Claude Code on the container track has only been verified with a mock model too.
+- There is no data on what a full run of the tower costs in time and money. The run to floor 11 does not extrapolate: later floors need far more calculation.
+- Codex calls its tools by writing short scripts, so the rule in the task prompt against writing programs to search has no force over it. See [RUNNING.md](RUNNING.md).
+
+## Quick start
+
+You need Node 20 or later, [uv](https://docs.astral.sh/uv/) and Python 3.11 or later.
 
 ```bash
 python3 scripts/fetch_tower.py
@@ -47,7 +51,7 @@ python3 scripts/fetch_tower.py
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[dev]"
 ```
 
-跑测试，三套加起来不到一分钟：
+Run the tests. The three suites together take under a minute:
 
 ```bash
 node --test engine/test/engine.test.js
@@ -61,33 +65,35 @@ node --test engine/test/engine.test.js
 node --test viewer/test/viewer.test.js
 ```
 
-自己上手玩一下：
+Play it yourself. `bin/play` is an interactive prompt with exactly the commands an agent has; type `help` for the list:
 
 ```bash
-bin/tower show
+bin/play
 ```
+
+`bin/tower` runs one command line and exits:
 
 ```bash
 bin/tower "g5,11 u g6,10 u"
 ```
 
-让模型玩。下面是一个到第 11 层为止的试点，限时一小时：
+Let a model play. This is a pilot up to floor 11 with a one-hour limit:
 
 ```bash
 .venv/bin/inspect eval mota_bench/mota50 --model anthropic/claude-sonnet-5-5 -T target_floor=11 -T time_limit=3600 -T token_limit=3000000
 ```
 
-边跑边看，或者事后回放。起一个本地服务，浏览器打开 <http://localhost:8152>：
+Watch a game while it runs, or replay it afterwards. Start the local server and open <http://localhost:8152>:
 
 ```bash
 node viewer/server.js
 ```
 
-公司网络下 uv 和 Inspect 的下载可能因为证书被拦而失败，处理办法在 [RUNNING.md](RUNNING.md) 的网络一节。
+On a corporate network, downloads by uv and Inspect can fail because of an intercepted certificate. The network section of [RUNNING.md](RUNNING.md) has the workarounds.
 
-## agent 看到什么
+## What the agent sees
 
-题面在 [mota_bench/prompts.py](mota_bench/prompts.py)，是 agent 知道的全部规则。除此之外它只看得到游戏自己打印的内容：
+The task prompt is in [mota_bench/prompts.py](mota_bench/prompts.py) and holds every rule the agent is told. Beyond that it sees only what the game prints:
 
 ```
 floor MT3  魔塔 第03层
@@ -105,9 +111,11 @@ monsters on this floor (cost if you fight now):
   M2 初级法师  hp 60  atk 32  def 8  gold 5   lose 638 hp, more than you have: cannot fight   ...
 ```
 
-显示的原则是和人类玩家对等。没去过的楼层看不到；怪物属性、损血、道具数值要拿到怪物手册之后才显示，游戏本身也是这样；游戏里画成普通墙或者干脆不画的东西，这里也照样画。
+The display gives the agent what a human player gets. Floors it has not visited are hidden. Monster stats, fight costs and item values appear only once it holds the monster manual, as in the game. Things the game draws as an ordinary wall, or does not draw at all, are shown the same way here.
 
-一条命令执行之后只打印变化：
+A command can hold several actions. If the game asks a question or somebody speaks part of the way through, the command stops there. The output names the cell and the action that set it off, and the remaining actions are not applied.
+
+After a command only the changes are printed:
 
 ```
 $ tower g5,5 rr
@@ -117,34 +125,36 @@ map:  - M3 绿色史来姆 (7,5)
 route: 27 actions
 ```
 
-## 成绩怎么算
+## Scoring
 
-基准条件是纯净版（不开 Flash 原版的那几个 bug 玩法）、不开疯狂加血、目标普通结局。这两个开局选项由 harness 固定写在录像最前面。
+The benchmark condition is the pure edition (none of the bug tricks of the original Flash game), without the easy mode, aiming for the normal ending. The harness fixes these two opening choices at the head of every recording.
 
-一局结束后裁判报告这些数：
+When a game ends the referee reports:
 
-| 指标 | 含义 |
+| Metric | Meaning |
 |---|---|
-| `max_floor` | 到过的最高楼层，主指标 |
-| `reached_target` | 是否达到这一局设定的目标层 |
-| `won` | 是否通关 |
-| `hp_at_win` | 通关时的生命值，没通关记 0 |
-| `hp_ratio` | 通关生命值除以人类纪录 26164 |
-| `valid` | 录像是否能被游戏完整接受 |
+| `max_floor` | Highest floor reached, the main metric |
+| `reached_target` | Whether the target floor set for this run was reached |
+| `won` | Whether the game was won |
+| `hp_at_win` | Hp at the win, 0 if not won |
+| `hp_ratio` | Hp at the win divided by the human record of 26164 |
+| `valid` | Whether the game accepts the whole recording |
 
-计分用的是整局里到达过的最远进度，而不是结束那一刻的状态。限额随时可能到点，那时 agent 也许正读档回去探路。
+The score is taken at the furthest point reached during the session, and not at the moment it stopped. A limit can run out at any time, possibly while the agent has loaded an earlier save to explore.
 
-每层首次到达时的属性、用掉的时间和 token 记在评分的 metadata 里，用来比较两个到了同一层的模型谁的底子更好。
+Undo, save and load are free and unlimited, as they are for a human player. They leave no trace in the recording.
 
-## 目录
+The stats on first arrival at each floor, and the time and tokens used by then, are kept in the score's metadata. They help compare two models that reached the same floor.
 
-| 路径 | 内容 |
+## Layout
+
+| Path | Contents |
 |---|---|
-| `engine/` | 无头引擎、会话层、文字渲染、命令前端、裁判，移植笔记在 [engine/README.md](engine/README.md) |
-| `mota_bench/` | Inspect 任务、工具、评分器、题面，容器赛道的镜像在 `mota_bench/sandbox/` |
-| `viewer/` | 观战页：本地服务、页面、驱动原版游戏的脚本 |
-| `bin/tower` | 命令行入口，会话默认存在 `runs/manual` |
-| `scripts/` | 下载官方塔，预置 Inspect 断点续跑要用的 restic |
-| `difftest/` | 和浏览器原版对拍的做法 |
-| `runs/` | 每一局的录像、命令日志、裁判结果，不进仓库 |
-| `vendor/` | 官方离线包，不进仓库 |
+| `engine/` | Headless engine, session layer, text rendering, command front end, referee |
+| `mota_bench/` | Inspect tasks, tools, scorer and task prompt; container images in `mota_bench/sandbox/` |
+| `viewer/` | The viewer: local server, page, and the script that drives the original game |
+| `bin/tower`, `bin/play` | Command-line entry points: one-shot and interactive. Sessions default to `runs/manual` and `runs/me` |
+| `scripts/` | Download the official tower; pre-seed the restic binary that Inspect checkpoints need |
+| `difftest/` | How to compare against the original game in a browser |
+| `runs/` | Recording, command log and referee result of each game, not committed |
+| `vendor/` | The official offline package, not committed |
