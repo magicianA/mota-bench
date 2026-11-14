@@ -22,9 +22,9 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const TOWER = path.join(ROOT, 'vendor', '51');
 
 // The opening of the Codex pilot: walking, a floor change, a command the game refuses,
-// an altar that asks a question, the answer, and a look.
+// a scene that carries the hero off in the middle of a command, an altar that asks a question, the answer, and a look.
 const COMMANDS = [
-  'show', 'l u r u u', 'u g6,1 llll', 'l', 'g1,10 d', 'g5,4 u u u l d d r r u u d l', 'rrruuuuuu', 'll ddd',
+  'show', 'l u r u u', 'u g6,1 llll', 'l', 'g1,10 d', 'g5,4 u u u l d d r r u u d l', 'rrruuuuuu', 'u', 'u', 'll ddd', 'd',
   'dd rrr uuuuuuuu', 'l u u r r d d l u g10,5 r u', 'g6,5 r g11,5 u', 'pick:0', 'show', 'undo 3',
 ];
 
@@ -82,9 +82,14 @@ test('every frame is the game\'s own save plus the actions played since', { time
     assert.ok(f.view.screen.includes('floor MT'), 'frame ' + i + ' carries the text the model would see');
   });
 
-  const refused = frames[5], asking = frames[10], answered = frames[11], undone = frames[13];
+  const refused = frames[5], carried = frames[6], spoke = frames[9], asking = frames[13], answered = frames[14], undone = frames[16];
   assert.strictEqual(refused.ok, false);
   assert.deepStrictEqual(refused.d, [], 'a refused command adds nothing to the recording');
+  assert.strictEqual(carried.ok, false, 'the scene on floor 3 ends the command');
+  assert.strictEqual(carried.d.length, 5, 'only the actions up to the scene are in the recording');
+  assert.strictEqual(carried.floor, 'MT2');
+  assert.strictEqual(spoke.ok, false, 'a character who speaks ends the command too');
+  assert.strictEqual(spoke.d.length, 4);
   assert.ok(asking.waiting, 'the altar asks a question');
   assert.ok(asking.tail.length > 0, 'a waiting game cannot be saved: the frame is an earlier save plus a tail');
   assert.deepStrictEqual(answered.d, ['choices:0']);

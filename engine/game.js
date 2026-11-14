@@ -22,6 +22,11 @@ const view = require('./view');
 const DEFAULT_PREFIX = ['choices:1', 'choices:1'];
 const DEFAULT_SEED = 20260101;
 const STATE_VERSION = 1;
+// How commands are carried out. A session keeps the rules it started with, so that its
+// command log replays to the same states later.
+//   1  every action of a command is played, whatever earlier ones set off
+//   2  an action that makes somebody speak ends the command there
+const RULES = 2;
 const DIRS = { u: 'up', d: 'down', l: 'left', r: 'right' };
 const STEP = { up: [0, -1, 'u'], down: [0, 1, 'd'], left: [-1, 0, 'l'], right: [1, 0, 'r'] };
 // Items that only open a menu in the original game. Their function is covered here by
@@ -46,6 +51,7 @@ class Game {
     this.stateDir = opts.stateDir || null;
     this.seed = opts.seed == null ? DEFAULT_SEED : opts.seed;
     this.prefix = opts.prefix || DEFAULT_PREFIX;
+    this.rules = opts.rules == null ? RULES : opts.rules;
     this.namer = new view.Namer(session.core, {});
     this.saves = {};          // name -> {route, snap}
     this.best = null;         // the furthest point the session has ever reached (see _updateBest)
@@ -76,7 +82,7 @@ class Game {
     }
     if (st) {
       if (st.version !== STATE_VERSION) throw new Error('state.json has an unknown version');
-      this.seed = st.seed; this.prefix = st.prefix;
+      this.seed = st.seed; this.prefix = st.prefix; this.rules = st.rules || 1;
       this.namer.registry = st.registry || {};
       this.commands = st.commands || 0;
       this.best = st.best || null;
@@ -119,7 +125,7 @@ class Game {
       if (this.saves[name].best !== undefined) saves[name].best = this.saves[name].best;
     }
     this._writeAtomic('state.json', JSON.stringify({
-      version: STATE_VERSION, seed: this.seed, prefix: this.prefix, route: this.s.route,
+      version: STATE_VERSION, rules: this.rules, seed: this.seed, prefix: this.prefix, route: this.s.route,
       registry: this.namer.registry, saves, commands: this.commands, best: this.best,
     }));
     const snap = this.s.snapshot();
@@ -287,7 +293,12 @@ class Game {
     if (p.error) return { ok: false, text: p.error };
     if (!p.actions.length) return { ok: false, text: SYNTAX };
     const before = view.exportBrief(this.s, this.namer);
-    const r = this.s.feed(p.actions);
+    // What the floor looked like on arrival, for commands that change floor and then go on:
+    // without it nothing could say what appeared or vanished after the hero got there.
+    this._arrival = null;
+    this.s.onArrive = () => { this._arrival = view.exportBrief(this.s, this.namer); };
+    let r;
+    try { r = this.s.feed(p.actions, { stopWhenMoved: this.rules >= 2 }); } finally { this.s.onArrive = null; }
     if (r.error) {
       const lines = [r.error];
       lines.push(...view.renderPending(this.s.pending));
@@ -305,13 +316,64 @@ class Game {
       lines.push(this._refusal(r.failed, word));
       const skipped = p.actions.length - r.failed.index - 1;
       lines.push('"' + word + '"' + (skipped ? ' and the ' + skipped + ' action' + (skipped === 1 ? '' : 's') + ' after it were' : ' was') + ' not applied.');
-    } else if (r.unplayed && r.unplayed.length) {
+    } else if (r.moved) {
       ok = false;
-      lines.push('the game needs an answer before it can continue; the remaining ' + r.unplayed.length +
-        ' action' + (r.unplayed.length === 1 ? ' was' : 's were') + ' not applied.');
+      const done = p.actions.length - r.unplayed.length;
+      const word = words[p.src[Math.max(0, done - 1)]];
+      const at = this._trigger(r.events), h = this.core.status.hero.loc;
+      const rest = 'the remaining ' + r.unplayed.length + ' action' + (r.unplayed.length === 1 ? ' was' : 's were') + ' not applied.';
+      const when = ' during "' + word + '" (action ' + done + ' of ' + p.actions.length + ')';
+      if (r.moved === 'carried') {
+        lines.push('what happened' + (at ? ' at ' + at : '') + when + ' moved you to ' + this.core.status.floorId + ' (' + h.x + ',' + h.y + '); ' + rest);
+      } else {
+        lines.push('somebody spoke' + (at ? ' at ' + at : '') + when + ', so the command stopped there for you to look; ' + rest);
+      }
+    } else if (this.s.pending) {
+      // Say where it happened: in a run of several actions the question is otherwise
+      // impossible to place, and the cell is what the player has to plan around.
+      const done = p.actions.length - (r.unplayed ? r.unplayed.length : 0);
+      const word = words[p.src[Math.max(0, done - 1)]];
+      const at = this._trigger(r.events);
+      if (at) lines.push('the game stopped to ask you something at ' + at + ', during "' + word + '" (action ' + done + ' of ' + p.actions.length + ').');
+      if (r.unplayed && r.unplayed.length) {
+        ok = false;
+        lines.push('the game needs an answer before it can continue; the remaining ' + r.unplayed.length +
+          ' action' + (r.unplayed.length === 1 ? ' was' : 's were') + ' not applied.');
+      }
     }
     lines.push(...this._diff(before));
     return { ok, changed: true, text: lines.join('\n') };
+  }
+
+  /** The cell an action was aimed at: the one a step walks into, the one a teleport lands on. */
+  _target(e) {
+    const step = STEP[e.action];
+    if (step) return { floor: e.floor, x: e.x + step[0], y: e.y + step[1] };
+    const m = /^move:(\d+):(\d+)$/.exec(e.action);
+    return m ? { floor: e.floor, x: Number(m[1]), y: Number(m[2]) } : null;
+  }
+
+  /** "(x,y)" plus what stands there, for the cell an action was aimed at. */
+  _cellText(t) {
+    const core = this.core, floor = core.status.maps[t.floor];
+    let what = '';
+    if (floor && t.floor === core.status.floorId) {
+      core.extractBlocks(t.floor);
+      const block = floor.blocks.find((b) => b && !b.disable && b.event && b.x === t.x && b.y === t.y);
+      const n = block ? this.namer.name(t.floor, block) : null;
+      if (n && n.kind !== 'wall' && n.kind !== 'oddwall') what = ' (' + n.code + ' ' + n.label + ')';
+    }
+    return '(' + t.x + ',' + t.y + ')' + what;
+  }
+
+  /** Where the last action of a feed was aimed, or null when it had no cell (an item, an answer). */
+  _trigger(events) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i].type !== 'action') continue;
+      const t = this._target(events[i]);
+      return t ? this._cellText(t) : null;
+    }
+    return null;
   }
 
   _refusal(failed, word) {
@@ -342,16 +404,23 @@ class Game {
       else out.push(line);
     };
     const here = () => ({ x: core.status.hero.loc.x, y: core.status.hero.loc.y, floor: core.status.floorId });
+    let cell = null; // where the action being narrated was aimed; said once, with the first thing it set off
+    let aim = null;  // the same cell, kept for the whole action
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       if (e.type === 'action') {
+        const t = this._target(e);
+        cell = t ? '(' + t.x + ',' + t.y + ')' : null;
+        aim = t;
         const step = STEP[e.action];
         if (!step) continue;
         // A step that changed nothing: no event before the next action, and the hero is still there.
         let j = i + 1, quiet = true;
         while (j < events.length && events[j].type !== 'action') { quiet = false; j++; }
         const next = j < events.length ? events[j] : here();
-        if (quiet && next.x === e.x && next.y === e.y && next.floor === e.floor) {
+        // A step that set off a question did do something, even though the hero has not moved.
+        const asked = j >= events.length && !!this.s.pending;
+        if (!asked && quiet && next.x === e.x && next.y === e.y && next.floor === e.floor) {
           const tx = e.x + step[0], ty = e.y + step[1];
           push('step ' + step[2] + ' from (' + e.x + ',' + e.y + ') did nothing: ' + this._obstacle(e.floor, tx, ty));
         }
@@ -362,13 +431,21 @@ class Game {
         push('got ' + e.name + (e.num > 1 ? ' x' + e.num : '') + where + fmtDelta(e.delta));
       } else if (e.type === 'door') {
         const door = DOOR_NAMES[e.id];
-        push(door ? 'opened the ' + door + ' at (' + e.x + ',' + e.y + ')' : 'the wall at (' + e.x + ',' + e.y + ') opened');
+        // A door the hero walked into was opened by the hero. Any other door opened as part
+        // of something that is happening, and reading it as the player's doing misleads.
+        const mine = aim && aim.x === e.x && aim.y === e.y;
+        if (!door) push('the wall at (' + e.x + ',' + e.y + ') opened');
+        else if (mine) push('opened the ' + door + ' at (' + e.x + ',' + e.y + ')');
+        else push('the ' + door + ' at (' + e.x + ',' + e.y + ') opened by itself');
       } else if (e.type === 'floor') {
         push('arrived on ' + e.floorId + ' at (' + e.x + ',' + e.y + ')');
       } else if (e.type === 'use') {
         push('used ' + e.name);
       } else if (e.type === 'text') {
-        push('"' + e.text.replace(/\n/g, ' / ') + '"');
+        // Text comes from an event on the map. Without the cell a line of dialogue in the middle
+        // of a long walk cannot be tied to the thing that said it.
+        push((cell ? 'at ' + cell + ': ' : '') + '"' + e.text.replace(/\n/g, ' / ') + '"');
+        cell = null;
       } else if (e.type === 'tip') {
         // "got X" tips duplicate the item line above
         if (!/^(你得到|获得)/.test(e.text)) push('game: ' + e.text);
@@ -390,17 +467,26 @@ class Game {
     return '(' + x + ',' + y + ') has ' + n.code + ' ' + n.label + ' and you could not pass';
   }
 
+  _mapChanges(was, now) {
+    const cells = new Set(Object.keys(was).concat(Object.keys(now)));
+    const changes = [];
+    for (const c of Array.from(cells).sort(byCell)) {
+      const x = was[c], y = now[c];
+      if (x && y && x.id === y.id) continue;
+      if (x) changes.push('- ' + x.code + ' ' + x.label + ' (' + c + ')');
+      if (y) changes.push('+ ' + y.code + ' ' + y.label + ' (' + c + ')');
+    }
+    return changes;
+  }
+
   _diff(before) {
     const after = view.exportBrief(this.s, this.namer);
     const out = [];
     const a = before.hero, b = after.hero;
-    if (before.floorId !== after.floorId) {
-      // A new floor is all "change": print it in full.
-      out.push(view.renderView(view.exportView(this.s, null, this.namer)));
-      return out;
-    }
+    const moved = before.floorId !== after.floorId;
     const parts = [];
-    if (a.x !== b.x || a.y !== b.y) parts.push('(' + a.x + ',' + a.y + ') -> (' + b.x + ',' + b.y + ')');
+    if (moved) parts.push(before.floorId + ' (' + a.x + ',' + a.y + ') -> ' + after.floorId + ' (' + b.x + ',' + b.y + ')');
+    else if (a.x !== b.x || a.y !== b.y) parts.push('(' + a.x + ',' + a.y + ') -> (' + b.x + ',' + b.y + ')');
     for (const k of ['hp', 'atk', 'def', 'mdef']) if (a[k] !== b[k]) parts.push(k + ' ' + a[k] + ' -> ' + b[k]);
     if (a.money !== b.money) parts.push('gold ' + a.money + ' -> ' + b.money);
     for (const k of Object.keys(b.keys)) if (a.keys[k] !== b.keys[k]) parts.push(k + ' keys ' + a.keys[k] + ' -> ' + b.keys[k]);
@@ -414,16 +500,20 @@ class Game {
     const sa = a.status.join(','), sb = b.status.join(',');
     if (sa !== sb) parts.push('status ' + (sa || 'none') + ' -> ' + (sb || 'none'));
     if (parts.length) out.push('you:  ' + parts.join('   '));
-
-    const cells = new Set(Object.keys(before.blocks).concat(Object.keys(after.blocks)));
-    const changes = [];
-    for (const c of Array.from(cells).sort(byCell)) {
-      const x = before.blocks[c], y = after.blocks[c];
-      if (x && y && x.id === y.id) continue;
-      if (x) changes.push('- ' + x.code + ' ' + x.label + ' (' + c + ')');
-      if (y) changes.push('+ ' + y.code + ' ' + y.label + ' (' + c + ')');
+    if (moved) {
+      // A new floor is all "change" as far as the map goes: print it in full. What changed
+      // about the hero is said above, a scene can take things away on the way.
+      out.push(view.renderView(view.exportView(this.s, null, this.namer)));
+      const arrival = this._arrival && this._arrival.floorId === after.floorId ? this._arrival : null;
+      const since = arrival ? this._mapChanges(arrival.blocks, after.blocks) : [];
+      if (since.length) {
+        out.push('changed on this floor since you arrived (already in the map above):');
+        since.forEach((line) => out.push('      ' + line));
+      }
+      return out;
     }
-    changes.forEach((line, i) => out.push((i === 0 ? 'map:  ' : '      ') + line));
+
+    this._mapChanges(before.blocks, after.blocks).forEach((line, i) => out.push((i === 0 ? 'map:  ' : '      ') + line));
 
     if (after.manual) {
       const costs = [];

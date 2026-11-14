@@ -230,3 +230,54 @@ test('a route that skips a question the game asks is invalid', opts, async () =>
   assert.strictEqual(res.error.index, 1);
   assert.match(res.error.detail, /waiting for an answer/);
 });
+
+test('a question in the middle of a run of actions says which cell set it off', async () => {
+  const g = await Game.open({ tower: TOWER });
+  for (const c of ['l u r u u', 'u g6,1 llll', 'l', 'g1,10 d', 'rrruuuuuu', 'u', 'u', 'll ddd', 'd', 'dd rrr uuuuuuuu', 'l u u r r d d l u g10,5 r u']) g.exec(c);
+  const r = g.exec('g6,5 r g11,5 u d d l');
+  assert.strictEqual(r.ok, false);
+  assert.match(r.text, /stopped to ask you something at \(11,4\) \(N\d+ [^)]+\), during "u" \(action 4 of 7\)/);
+  assert.match(r.text, /remaining 3 actions were not applied/);
+  assert.doesNotMatch(r.text, /did nothing/, 'the step that started the conversation is not reported as wasted');
+  assert.match(r.text, /WAITING FOR YOUR CHOICE/);
+});
+
+test('a scene that carries the hero away ends the command there', opts, async () => {
+  const start = ['l u r u u', 'u g6,1 llll', 'l', 'g1,10 d'];
+  const g = await Game.open({ tower: TOWER });
+  for (const c of start) g.exec(c);
+  const before = g.s.route.length;
+  const r = g.exec('rrruuuuuu');
+  // Stepping on (5,9) of floor 3 starts the demon king's scene: stats are taken and the hero wakes in a cell on floor 2.
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(g.s.route.length, before + 5, 'the four steps planned for floor 3 are not walked in the cell');
+  assert.match(r.text, /at \(5,9\): "魔王/);
+  assert.match(r.text, /what happened at \(5,9\) during "rrruuuuuu" \(action 5 of 9\) moved you to MT2 \(3,8\); the remaining 4 actions were not applied/);
+  assert.match(r.text, /you: {2}MT3 \(2,11\) -> MT2 \(3,8\) {3}hp 1000 -> 400 {3}atk 100 -> 10 {3}def 100 -> 10/);
+  assert.doesNotMatch(r.text, /"小偷:/, 'the next scene has not been walked into');
+
+  // Stairs carry the hero to another floor too, but nobody speaks: the command goes on.
+  const g2 = await Game.open({ tower: TOWER });
+  const r2 = g2.exec('l u r u u u g6,1 llll l');
+  assert.strictEqual(r2.ok, true);
+  assert.strictEqual(g2.core.status.floorId, 'MT2');
+
+  // A session recorded before this rule replays the way it was played.
+  const old = await Game.open({ tower: TOWER, rules: 1 });
+  for (const c of start) old.exec(c);
+  old.exec('rrruuuuuu');
+  assert.strictEqual(old.s.route.length, before + 9);
+});
+
+test('an action that makes somebody speak ends the command, and what it set off is attributed', opts, async () => {
+  const g = await Game.open({ tower: TOWER });
+  for (const c of ['l u r u u', 'u g6,1 llll', 'l', 'g1,10 d', 'rrruuuuuu', 'u', 'u']) g.exec(c);
+  // The thief stands at the foot of the corridor and talks when the hero reaches him; nobody is carried anywhere.
+  const before = g.s.route.length;
+  const r = g.exec('ll ddd');
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(g.s.route.length, before + 4);
+  assert.match(r.text, /somebody spoke at \(1,9\).* during "ddd" \(action 4 of 5\), so the command stopped there for you to look; the remaining 1 action was not applied/);
+  // Speakers are shown by the name the game shows, never by an internal id.
+  assert.doesNotMatch(r.text, /"[a-zA-Z]+: /);
+});

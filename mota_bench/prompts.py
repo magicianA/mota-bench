@@ -59,7 +59,10 @@ After an action the tool prints what happened and what changed. It prints the wh
 only when you arrive on a floor or ask with `show`. A step into a wall is reported and
 otherwise harmless. If an action is impossible (a teleport that cannot be made, an item
 that cannot be used, a move that would kill you) the tool says so and nothing is applied
-from that action onward. "route: N actions" counts single actions, not commands.
+from that action onward. The same holds when an action sets something off: if the game
+asks you a question, or somebody speaks, the tool says at which cell it happened and the
+actions after it are not applied, so that you can look at what changed before going on. "route: N actions" counts single
+actions, not commands.
 
 Undo, save and load cost nothing and are unlimited. Use them freely: try a fight to see
 what it costs, scout ahead, then go back and take the better line.

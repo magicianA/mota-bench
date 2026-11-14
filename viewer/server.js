@@ -103,7 +103,8 @@ class Tracker {
     if (this.frames.length >= lines.length) return;
     if (!this.game) {
       const st = readJson(path.join(this.dir, 'state.json')) || {};
-      this.game = await Game.open({ tower: opt.tower, seed: st.seed, prefix: st.prefix });
+      // replay under the rules the session was played with (sessions from before rules were recorded: 1)
+      this.game = await Game.open({ tower: opt.tower, seed: st.seed, prefix: st.prefix, rules: st.rules || 1 });
     }
     const upto = Math.min(lines.length, this.frames.length + REPLAY_BATCH);
     for (let i = this.frames.length; i < upto; i++) {

@@ -24,6 +24,15 @@ function chainOf(route) {
 
 class EngineError extends Error {}
 
+const STEPS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+
+/** The cell a walking action is aimed at, or null for actions that have none. */
+function targetOf(action, x, y) {
+  if (STEPS[action]) return { x: x + STEPS[action][0], y: y + STEPS[action][1] };
+  const m = /^move:(\d+):(\d+)$/.exec(action);
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}
+
 const STALL_MS = 120000; // virtual ms without progress before a run is declared stuck
 
 class Session {
@@ -59,6 +68,8 @@ class Session {
   _hook() {
     const self = this, core = this.core;
     const control = core.control, ev = core.events;
+    // A speaker is often written as a monster's id; the game shows that monster's name.
+    const clean = (text) => cleanText(text, (id) => (core.material.enemys[id] && core.material.enemys[id].name) || id);
 
     // The damage overlay (numbers drawn on monsters and items) is recomputed for the whole
     // floor on every status update and took about three quarters of replay time. Its only
@@ -130,12 +141,12 @@ class Session {
         if (choices.length > 0) {
           return self._pause({
             kind: 'choices',
-            text: cleanText(core.replaceText(data.text || '', prefix)),
+            text: clean(core.replaceText(data.text || '', prefix)),
             options: choices.map((c, i) => {
               const o = typeof c === 'string' ? { text: c } : c;
               let enabled = true;
               if (o.need != null && o.need !== '') { try { enabled = !!core.calValue(o.need); } catch (e) { enabled = true; } }
-              return { index: i, text: cleanText(core.replaceText(o.text || '', prefix)), enabled };
+              return { index: i, text: clean(core.replaceText(o.text || '', prefix)), enabled };
             }),
           }, () => origChoices.call(ev, data, x, y, prefix));
         }
@@ -148,7 +159,7 @@ class Session {
       if (wants(['choices:'])) {
         return self._pause({
           kind: 'confirm',
-          text: cleanText(core.replaceText(data.text || '', prefix)),
+          text: clean(core.replaceText(data.text || '', prefix)),
           options: [{ index: 0, text: 'yes', enabled: true }, { index: 1, text: 'no', enabled: true }],
         }, () => origConfirm.call(ev, data, x, y, prefix));
       }
@@ -158,7 +169,7 @@ class Session {
     const origGetInput = ev.__action_getInput;
     ev.__action_getInput = function (hint, isText, callback) {
       if (wants([isText ? 'input2:' : 'input:'])) {
-        return self._pause({ kind: isText ? 'text' : 'number', text: cleanText(core.replaceText(hint || '')) },
+        return self._pause({ kind: isText ? 'text' : 'number', text: clean(core.replaceText(hint || '')) },
           () => origGetInput.call(ev, hint, isText, callback));
       }
       return origGetInput.call(ev, hint, isText, callback);
@@ -177,6 +188,26 @@ class Session {
     const origDo = control._doReplayAction;
     control._doReplayAction = function (action) {
       const loc = core.status.hero.loc;
+      // A player who types several actions plans them for the situation they can see. If the
+      // last one made somebody speak, something happened that the plan did not know about:
+      // an ambush, a scene that carries the hero off, a character with news. Hand the rest
+      // of the plan back instead of playing it into the new situation.
+      const last = self._last;
+      if (self._stopWhenMoved && last) {
+        const spoke = self.events.slice(last.n).some((e) => e.type === 'text');
+        const t = last.target;
+        const stayed = core.status.floorId === last.floor &&
+          ((loc.x === last.x && loc.y === last.y) || (!!t && loc.x === t.x && loc.y === t.y));
+        if (spoke) {
+          self.unplayed = [String(action)].concat(Array.from(core.status.replay.toReplay.splice(0), String));
+          core.status.replay.totalList = core.status.route.slice();
+          self.sig.moved = stayed ? 'spoke' : 'carried';
+          self._last = null;
+          control._replay_finished();
+          return true;
+        }
+      }
+      self._last = { n: self.events.length, x: loc.x, y: loc.y, floor: core.status.floorId, target: targetOf(String(action), loc.x, loc.y) };
       self.events.push({ type: 'action', action: String(action), x: loc.x, y: loc.y, floor: core.status.floorId });
       return origDo.apply(control, arguments);
     };
@@ -184,7 +215,7 @@ class Session {
     const origText = ev._action_text;
     ev._action_text = function (data, x, y, prefix) {
       try {
-        const t = cleanText(core.replaceText(typeof data === 'string' ? data : data.text || '', prefix));
+        const t = clean(core.replaceText(typeof data === 'string' ? data : data.text || '', prefix));
         if (t) self.events.push({ type: 'text', text: t });
       } catch (e) { /* display only */ }
       return origText.apply(ev, arguments);
@@ -193,7 +224,7 @@ class Session {
     const origTip = core.ui.drawTip;
     core.ui.drawTip = function (text) {
       try {
-        const t = cleanText(core.replaceText(text || ''));
+        const t = clean(core.replaceText(text || ''));
         if (t && !/^(开始播放|停止播放|恢复播放|暂停播放|x\d)/.test(t)) self.events.push({ type: 'tip', text: t });
       } catch (e) { /* display only */ }
       return origTip.apply(core.ui, arguments);
@@ -232,7 +263,9 @@ class Session {
     ev.afterChangeFloor = function (floorId) {
       const loc = hero().loc;
       self.events.push({ type: 'floor', floorId, x: loc.x, y: loc.y, routeLen: core.status.route.length, stats: stats() });
-      return origAfterChangeFloor.apply(ev, arguments);
+      const r = origAfterChangeFloor.apply(ev, arguments);
+      if (self.onArrive) self.onArrive(floorId);
+      return r;
     };
 
     const origUseItem = core.items.useItem;
@@ -349,7 +382,12 @@ class Session {
    * Play actions. If one of them fails, the session ends up right before it:
    * earlier actions stay applied, the failing one and everything after it are dropped.
    */
-  feed(actions) {
+  feed(actions, opts) {
+    this._stopWhenMoved = !!(opts && opts.stopWhenMoved);
+    try { return this._feed(actions); } finally { this._stopWhenMoved = false; }
+  }
+
+  _feed(actions) {
     if (this.over) return { ok: false, error: 'the game is over', applied: 0 };
     if (!actions.length) return this._result([]);
     const check = this._precheck(actions[0]);
@@ -396,7 +434,7 @@ class Session {
   _run(actions) {
     const core = this.core, replay = core.status.replay;
     const startLen = core.status.route.length;
-    this.sig = {}; this.events = []; this._losing = null; this.unplayed = [];
+    this.sig = {}; this.events = []; this._losing = null; this.unplayed = []; this._last = null;
     if (this.resumeFn) {
       const fn = this.resumeFn;
       this.resumeFn = null; this.pending = null;
@@ -410,7 +448,7 @@ class Session {
       core.replay();
     }
     this._pump('actions ' + actions.slice(0, 4).join(','));
-    const out = { events: this.events, unplayed: this.unplayed || [] };
+    const out = { events: this.events, unplayed: this.unplayed || [], moved: this.sig.moved || null };
     if (this.sig.error) {
       // toReplay held `left` actions when the error fired; the failing one was already shifted.
       const index = Math.max(0, Math.min(actions.length - 1, actions.length - this.sig.error.left - 1));
@@ -448,6 +486,7 @@ class Session {
     };
     if (res.failed) out.failed = res.failed;
     if (res.unplayed && res.unplayed.length) out.unplayed = res.unplayed;
+    if (res.moved) out.moved = res.moved;
     if (res.inconsistent) out.inconsistent = res.inconsistent;
     if (!this.over && !this.pending) this._remember();
     return out;
@@ -556,13 +595,13 @@ class Session {
 }
 
 /** Strip the engine's inline formatting codes from display text. */
-function cleanText(s) {
+function cleanText(s, speakerName) {
   if (s == null) return '';
   s = String(s);
   let speaker = null;
   s = s.replace(/(\t|\\t)\[([^\]]*)\]/g, (m, a, body) => {
     const parts = body.split(',');
-    if (parts[0] && parts[0] !== 'hero' && speaker === null) speaker = parts[0];
+    if (parts[0] && parts[0] !== 'hero' && speaker === null) speaker = speakerName ? speakerName(parts[0]) : parts[0];
     else if (parts[0] === 'hero' && speaker === null) speaker = 'hero';
     return '';
   });
