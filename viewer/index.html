@@ -127,6 +127,15 @@ button, select, input { font: inherit; color: inherit; }
 .chart .xh { stroke: var(--ink3); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .strip { position: relative; height: 15px; border-radius: 3px; overflow: hidden; background: var(--panel2); margin-bottom: 6px; cursor: pointer; }
 .strip span { position: absolute; top: 0; bottom: 0; font-size: 9px; line-height: 15px; padding-left: 3px; color: #1c1203; overflow: hidden; white-space: nowrap; border-left: 2px solid #0c0b09; }
+.strip .drop { border: 0; padding: 0; pointer-events: none; background: repeating-linear-gradient(135deg, #0c0b09cc 0 3px, #0c0b0955 3px 6px); }
+.strip u { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--x); pointer-events: none; }
+.legend { display: flex; gap: 14px; margin: -2px 0 6px; font: 10px var(--cjk); color: var(--ink3); }
+.legend span::before { content: ''; display: inline-block; vertical-align: -1px; margin-right: 5px; }
+.legend .k1::before { width: 2px; height: 10px; background: var(--x); }
+.legend .k2::before { width: 14px; height: 9px; border-radius: 2px; background: repeating-linear-gradient(135deg, #6b5320 0 3px, #2a2317 3px 6px); }
+.chart .rw { fill: none; stroke: var(--x); stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
+.chip.rw { border-color: #5a4c94; color: #cfc4f7; }
+.it.dropped { opacity: .62; }
 .strip i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 0 1px #0c0b09; pointer-events: none; }
 .transport { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tb { background: var(--panel); border: 1px solid var(--rule2); border-radius: 4px; padding: 3px 7px; cursor: pointer; min-width: 30px; }
@@ -190,6 +199,7 @@ input[type=range] { flex: 1 1 60px; min-width: 60px; accent-color: var(--amber);
 <footer class="deck">
   <div class="charts" id="charts"></div>
   <div class="strip" id="strip"></div>
+  <div class="legend" id="legend" hidden><span class="k1">读档或撤销</span><span class="k2">之后被放弃的探路，不在最终录像里</span></div>
   <div class="transport">
     <button class="tb" id="first" title="回到开局">⏮</button>
     <button class="tb" id="prev" title="上一条命令 (←)">◀</button>
@@ -209,7 +219,7 @@ input[type=range] { flex: 1 1 60px; min-width: 60px; accent-color: var(--amber);
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const S = { id: null, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, filter: 'all', open: new Set(), outs: new Map(), timer: null, view: 'game', shown: null };
+const S = { id: null, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, filter: 'all', open: new Set(), outs: new Map(), timer: null, view: 'game', shown: null, rewinds: [] };
 // The original game in the iframe: the driver, what it shows right now, and its natural size.
 const G = { drv: null, ready: false, failed: null, at: null, running: false, saves: new Map(), box: null };
 let NAT = { wide: { w: 640, h: 422, steps: [1, 1.25, 1.5, 1.75, 2] }, tall: { w: 388, h: 630, steps: [1, 1.25, 1.5, 1.75, 2] } };
@@ -236,7 +246,7 @@ async function loadSessions() {
   if (sel.value && sel.value !== S.id) pick(sel.value);
 }
 function pick(id) {
-  Object.assign(S, { id, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, open: new Set(), outs: new Map(), shown: null });
+  Object.assign(S, { id, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, open: new Set(), outs: new Map(), shown: null, rewinds: [] });
   clearInterval(S.timer);
   G.at = null;
   if (G.drv) G.drv.hurry();
@@ -245,6 +255,24 @@ function pick(id) {
   if (G.ready) veil('正在读取这一局…');
   render();
 }
+/**
+ * A command that does not extend the recording (undo, load, restart) goes back in time.
+ * Everything played since the point it returns to is abandoned: it happened, the agent saw
+ * it, but it is not part of the recording any more.
+ */
+function markRewind(f) {
+  if (f.d !== null || f.i === 0) return;
+  const prev = S.frames[f.i - 1];
+  f.rewind = { word: String(f.line).trim().split(/\s+/)[0].toLowerCase(), back: prev.routeLen - f.routeLen, dropped: 0 };
+  for (let j = f.i - 1; j >= 0 && S.frames[j].routeLen > f.routeLen; j--) {
+    if (!S.frames[j].dropped) { S.frames[j].dropped = true; f.rewind.dropped++; }
+  }
+  S.rewinds.push(f.i);
+}
+function rewindLabel(f) {
+  const r = f.rewind, name = r.word === 'undo' ? '撤销' : r.word === 'load' ? '读档' : r.word === 'restart' || r.word === 'reset' ? '重新开始' : '回退';
+  return name + (r.back > 0 ? '，退回 ' + r.back + ' 步' : r.back < 0 ? '，到了 ' + (-r.back) + ' 步之后' : '');
+}
 async function poll() {
   let wait = 1500;
   try {
@@ -252,7 +280,7 @@ async function poll() {
       const id = S.id;
       const r = await (await fetch('/api/session/' + encodeURIComponent(id) + '/poll?f=' + S.frames.length + '&e=' + S.events.length)).json();
       if (id === S.id && !r.error) {
-        for (const f of r.frames) { f.floorN = floorNum(f.floor); S.frames.push(f); }
+        for (const f of r.frames) { f.floorN = floorNum(f.floor); S.frames.push(f); markRewind(f); }
         for (const e of r.events) { S.events.push(e); if (e.kind === 'out') S.outs.set(e.call, e); }
         S.status = r.status;
         if (r.status.catchingUp || r.frames.length >= 400 || r.events.length >= 1500) wait = 120;
@@ -455,9 +483,15 @@ function renderNow() {
   if (f.waiting) l2.appendChild(el('span', 'chip warn', '等待选择'));
   if (f.over) l2.appendChild(el('span', 'chip up', '游戏结束'));
   if (f.desync) l2.appendChild(el('span', 'chip warn', '重放与日志不一致'));
-  if (prev && prev.floor !== f.floor) l2.appendChild(el('span', 'chip', prev.floorN + ' → ' + f.floorN + ' 层'));
+  if (f.rewind) {
+    // Going back is not a gain or a loss: say what it went back to instead of showing differences.
+    l2.appendChild(el('span', 'chip rw', rewindLabel(f)));
+    if (f.rewind.dropped) l2.appendChild(el('span', 'chip', '放弃了之前 ' + f.rewind.dropped + ' 条命令'));
+    l2.appendChild(el('span', 'chip', '回到 ' + f.floorN + ' 层 · 生命 ' + num(f.hp)));
+  } else if (f.dropped) l2.appendChild(el('span', 'chip rw', '这一步后来被放弃'));
+  if (prev && prev.floor !== f.floor && !f.rewind) l2.appendChild(el('span', 'chip', prev.floorN + ' → ' + f.floorN + ' 层'));
   for (const [k, label] of [['hp', '生命'], ['atk', '攻击'], ['def', '防御'], ['gold', '金币']]) {
-    const d = prev ? f[k] - prev[k] : 0;
+    const d = prev && !f.rewind ? f[k] - prev[k] : 0;
     if (d) l2.appendChild(el('span', 'chip ' + (d > 0 ? 'up' : 'down'), label + ' ' + (d > 0 ? '+' : '−') + num(Math.abs(d))));
   }
   if (!l2.children.length) l2.appendChild(el('span', 'muted cjk', f.kind === 'look' ? '只是查看，没有动' : f.kind === 'save' ? '存了一个档' : '属性没有变化'));
@@ -503,9 +537,11 @@ function renderFeed(moved) {
   for (const it of all.slice(-240)) {
     if (it.type === 'frame') {
       const f = it.f, key = 'f' + f.i;
-      const d = el('div', 'it frame ' + f.kind + (f.ok ? '' : ' fail') + (f.i === S.cur ? ' cur' : '') + (S.open.has(key) ? ' open' : ''));
+      const d = el('div', 'it frame ' + f.kind + (f.ok ? '' : ' fail') + (f.i === S.cur ? ' cur' : '') + (S.open.has(key) ? ' open' : '') + (f.dropped ? ' dropped' : ''));
       const hd = el('div', 'hd'); hd.append(el('span', 'ix', '#' + (f.i + 1)), el('span', 'tm', clock(f.t - t0)), el('span', 'cmd', f.line));
       if (f.desync) hd.appendChild(el('span', 'tag', '重放不一致'));
+      if (f.rewind) hd.appendChild(el('span', 'tag', rewindLabel(f)));
+      else if (f.dropped) hd.appendChild(el('span', 'tag', '后来被放弃'));
       d.append(hd, el('pre', /^\s+0\s+1\s+2\s/m.test(f.text) ? 'grid' : null, f.text));
       d.onclick = () => {
         if (S.cur === f.i) { if (S.open.has(key)) S.open.delete(key); else S.open.add(key); renderFeed(false); return; }
@@ -547,7 +583,7 @@ function renderCharts() {
       const cap = el('div', 'cap'); cap.append(el('span', null, label), el('b'));
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('viewBox', '0 0 100 40');
-      for (const [tag, cls] of [['line', 'grid'], ['path', 'ln'], ['line', 'xh'], ['line', 'ph']]) {
+      for (const [tag, cls] of [['line', 'grid'], ['path', 'rw'], ['path', 'ln'], ['line', 'xh'], ['line', 'ph']]) {
         const e = document.createElementNS('http://www.w3.org/2000/svg', tag); e.setAttribute('class', cls); svg.appendChild(e);
       }
       svg.querySelector('.xh').style.display = 'none';
@@ -569,6 +605,7 @@ function renderCharts() {
     let d = 'M0,' + Y(vals[0]).toFixed(2);
     for (let i = 1; i < n; i++) { if (vals[i] !== vals[i - 1] || i === n - 1) d += 'H' + X(i).toFixed(2) + 'V' + Y(vals[i]).toFixed(2); }
     svg.querySelector('.ln').setAttribute('d', d);
+    svg.querySelector('.rw').setAttribute('d', S.rewinds.map((i) => 'M' + X(i).toFixed(2) + ',1V38').join(''));
     const g = svg.querySelector('.grid'); g.setAttribute('x1', 0); g.setAttribute('x2', 100); g.setAttribute('y1', 38.5); g.setAttribute('y2', 38.5);
     const ph = svg.querySelector('.ph'); const x = X(Math.max(0, S.cur)); ph.setAttribute('x1', x); ph.setAttribute('x2', x); ph.setAttribute('y1', 1); ph.setAttribute('y2', 39);
     w.querySelector('.cap b').textContent = S.cur >= 0 ? num(vals[S.cur]) : '';
@@ -585,7 +622,7 @@ function hoverChart(w, ev) {
   const xh = svg.querySelector('.xh'), x = S.frames.length > 1 ? i / (S.frames.length - 1) * 100 : 0;
   xh.style.display = ''; xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('y1', 1); xh.setAttribute('y2', 39);
   const label = CHARTS.find((c) => c[0] === w.dataset.key)[1];
-  showTip(ev, [[num(f[w.dataset.key]), label], ['#' + (i + 1) + ' · ' + f.floorN + ' 层', clock(f.t - S.frames[0].t)], [f.line.slice(0, 40), '']]);
+  showTip(ev, [[num(f[w.dataset.key]), label], ['#' + (i + 1) + ' · ' + f.floorN + ' 层', clock(f.t - S.frames[0].t)], [f.line.slice(0, 40), ''], ...(f.rewind ? [[rewindLabel(f), '']] : f.dropped ? [['后来被放弃', '']] : [])]);
 }
 function renderStrip() {
   const n = S.frames.length, strip = $('strip');
@@ -602,6 +639,17 @@ function renderStrip() {
     s.onclick = () => { S.follow = false; setPlaying(false); seek(a); };
     return s;
   });
+  let from = -1;
+  for (let i = 0; i <= n; i++) {
+    const on = i < n && S.frames[i].dropped;
+    if (on && from < 0) from = i;
+    if (!on && from >= 0) {
+      const s = el('span', 'drop'); s.style.left = from / n * 100 + '%'; s.style.width = (i - from) / n * 100 + '%';
+      nodes.push(s); from = -1;
+    }
+  }
+  for (const i of S.rewinds) { const u = el('u'); u.style.left = (i + 0.5) / n * 100 + '%'; nodes.push(u); }
+  $('legend').hidden = !S.rewinds.length;
   const head = el('i'); head.style.left = (Math.max(0, S.cur) + 0.5) / n * 100 + '%';
   strip.replaceChildren(...nodes, head);
 }
