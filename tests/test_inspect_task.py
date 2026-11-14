@@ -130,6 +130,17 @@ def test_the_cli_agent_task_builds():
     for agent in ("claude_code", "codex_cli", "gemini_cli", "opencode"):
         t = mota50_cli(agent=agent, target_floor=11, time_limit=3600)
         assert t.sandbox is not None and t.sandbox.type == "docker"
-        assert SANDBOX_COMPOSE.exists()
+        assert t.sandbox.config == str(SANDBOX_COMPOSE) and SANDBOX_COMPOSE.exists()
     with pytest.raises(ValueError):
         mota50_cli(agent="nope")
+
+
+def test_the_codex_account_variant_builds_with_its_own_container():
+    pytest.importorskip("inspect_swe")
+    from mota_bench.task import SANDBOX_COMPOSE_CODEX, mota50_cli
+
+    t = mota50_cli(agent="codex_cli", codex_account=True, agent_model="gpt-6.1-sol", codex_effort="high")
+    assert t.sandbox.config == str(SANDBOX_COMPOSE_CODEX) and SANDBOX_COMPOSE_CODEX.exists()
+    assert len(t.setup) == 2  # start the game, then install the login
+    with pytest.raises(ValueError):
+        mota50_cli(agent="claude_code", codex_account=True)

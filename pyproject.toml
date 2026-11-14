@@ -12,7 +12,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 # Command-line agents (Claude Code, Codex CLI, ...) in a container; also needs Docker.
-cli = ["inspect_swe==0.3.0"]
+cli = ["inspect_swe==0.3.0", "anthropic", "openai"]
 
 [project.entry-points.inspect_ai]
 mota_bench = "mota_bench._registry"

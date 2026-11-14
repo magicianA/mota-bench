@@ -1,0 +1,13 @@
+services:
+  default:
+    image: mota-bench-codex:0.166.0-alpha.6
+    build:
+      context: .
+      dockerfile: Dockerfile.codex
+    init: true
+    # This container has network access, unlike the plain one: when Codex signs in with an
+    # account instead of an API key it talks to its own backend directly. The price is that
+    # the agent's shell could reach the web. The instructions forbid it and the Codex
+    # session files copied out after the run let you check.
+    cpus: 2.0
+    mem_limit: 4gb

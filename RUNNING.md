@@ -50,7 +50,13 @@ node --test engine/test/engine.test.js
 .venv/bin/python -m pytest tests -q
 ```
 
-4 项，约 20 秒。用 Inspect 自带的假模型按脚本出牌，检查工具、限额、评分，以及中途崩溃后从断点续跑时游戏状态是否倒回断点那一刻。
+5 项，约 20 秒。用 Inspect 自带的假模型按脚本出牌，检查工具、限额、评分，以及中途崩溃后从断点续跑时游戏状态是否倒回断点那一刻。
+
+```bash
+node --test viewer/test/viewer.test.js
+```
+
+1 项，2 秒。观战页显示某一刻的办法是给原版游戏读一个存档，再补上存档之后的几步。这个测试起一个观战服务，把它给出的每一帧的存档和后续动作放进另一个引擎里重放，看结果是不是那一帧。
 
 ## 手动玩
 
@@ -149,23 +155,108 @@ node engine/verify.js --route runs/playtest/state.json
 
 给的是会话的 `state.json` 时，裁判回放最远进度那条录像。加 `--current` 回放会话停下时的录像。
 
-## 命令行 agent（没跑过）
+## 命令行 agent
 
-`mota50_cli` 让 Claude Code、Codex CLI、Gemini CLI、opencode 在一个断网的空容器里玩，游戏工具由 Inspect 桥接进容器。它需要 Docker 和 inspect_swe：
+`mota50_cli` 让 Claude Code、Codex CLI、Gemini CLI、opencode 在容器里玩。游戏留在 Inspect 进程里，工具由 Inspect 桥接进容器，引擎和塔的数据不在 agent 的文件系统上。
+
+### 装 Docker
+
+macOS 上用的是 Colima 加开源的 docker 命令行，没有用 Docker Desktop（它对大公司要付费授权，安装时要点同意协议、输管理员密码）：
+
+```bash
+brew install colima docker docker-compose docker-buildx
+```
+
+Homebrew 装完会提示把插件目录登记到 `~/.docker/config.json`，照做之后 `docker compose` 和 `docker buildx` 才认得到：
+
+```json
+{ "cliPluginsExtraDirs": ["/opt/homebrew/lib/docker/cli-plugins"] }
+```
+
+```bash
+colima start --cpu 4 --memory 8 --disk 40
+```
+
+机器重启后要再执行一次 `colima start`。不想用了就 `colima stop`。
+
+再装命令行 agent 的集成库：
 
 ```bash
 uv pip install --python .venv/bin/python -e ".[cli]"
 ```
 
+### 管线自检
+
+不需要任何账号。脚本化的假模型驱动容器里真的 Claude Code，让它调用一次桥接进去的游戏工具：
+
+```bash
+.venv/bin/python tests/docker_smoke.py claude_code
+```
+
+看到 `status: success`、`model calls: 2`，并且工具返回了第一层的地图，就说明容器、agent 二进制、模型桥、工具桥都是通的。这一项在 2026-11-12 跑通过，容器是完全断网的（`network_mode: none`）。
+
+### 用 API 模型跑
+
 ```bash
 .venv/bin/inspect eval mota_bench/mota50_cli --model anthropic/claude-sonnet-5-5 -T agent=claude_code -T target_floor=11 -T time_limit=3600
 ```
 
-写这段代码的机器上没有 Docker，所以它只验证到任务对象能构建。几处我没把握的地方：
+这条命令本身我没有跑过，缺的是 API key，管线部分已由上面的自检覆盖。
 
-- 容器配置里写了 `network_mode: none`。Inspect 的文档没有明说它的模型代理在完全断网的容器里是否照常工作。如果起不来，先把这一行去掉试。
-- Claude Code 默认被关掉了 Bash、Write、Edit、WebSearch、WebFetch，只留游戏工具，算术和规划都得靠模型自己。`-T allow_shell=true` 可以放开。其他几个 agent 的 shell 关不掉。
-- 这条赛道没有接断点续跑。
+Claude Code 默认被关掉了 Bash、Write、Edit、WebSearch、WebFetch，只留游戏工具。其他几个 agent 的 shell 关不掉，题面里明确要求不要用。`-T allow_shell=true` 放开。
+
+agent 自己认为做完了就会停。没到目标之前 harness 会让它继续，最多 `max_sessions` 次（默认 30）。
+
+Codex 的二进制默认从 GitHub 发布页下载，在拦截 GitHub 下载的网络里会失败。这时用预装了 Codex 的镜像，并加 `-T agent_version=sandbox`，见下一节的镜像。
+
+### 用本机的 Codex 账号跑
+
+Codex 可以不用 API key，直接用这台机器上 Codex 已有的登录（ChatGPT 账号，`~/.codex/auth.json`）：
+
+```bash
+docker build -t mota-bench-codex:0.166.0-alpha.6 -f mota_bench/sandbox/Dockerfile.codex mota_bench/sandbox
+```
+
+```bash
+.venv/bin/inspect eval mota_bench/mota50_cli --model none/none -T agent=codex_cli -T codex_account=true -T agent_model=gpt-6.1-sol -T codex_effort=high -T target_floor=11 -T time_limit=3600
+```
+
+这个模式和别的不一样的地方：
+
+- 模型请求从容器直连 Codex 的后端，不经过 Inspect。所以 `--model` 写 `none/none`，实际用哪个模型由 `agent_model` 决定。Inspect 的 token 和费用上限对它不起作用，只有时间上限管用。
+- 容器需要联网，用的是 `compose.codex.yaml`，没有 `network_mode: none`。agent 的 shell 因此够得着外网。题面禁止它用 shell 和网络，跑完可以查。
+- 镜像里的 Codex 版本要和本机的一致（`Dockerfile.codex` 里的 `CODEX_VERSION`），否则登录文件和模型目录可能不认。本机的版本看 `codex --version`，桌面应用自带的那份在 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`。
+
+登录文件怎么处理：开局时用 `docker cp` 把 `~/.codex/auth.json` 拷进容器，内容不进 Inspect 的日志，也不经过本项目的 Python 进程。结束时从容器里删掉。如果 Codex 在容器里刷新了令牌，本机那份就失效了，所以结束时会比对：变了就把新的拷回来，旧的留作 `auth.json.before-mota-bench`，并在会话目录里写一个 `codex_login_refreshed.txt`。Codex 大约每 8 天刷新一次令牌，短时间的运行一般碰不上。
+
+这一局额外留下的文件：
+
+| 文件 | 内容 |
+|---|---|
+| `codex_sessions/` | Codex 自己的会话记录：每一轮模型输出、工具调用、token 计数 |
+| `codex_usage.json` | 从会话记录里汇总的 token 用量，以及它调了几次 shell |
+
+2026-11-12 按上面这条命令跑过一次：13 分 17 秒到达第 11 层，82 条命令，录像 694 步，310 万 token（其中 96% 是缓存命中的输入），shell 调用 0 次，本机的登录文件没有被改动。
+
+Codex 调工具的方式和预想的不一样。它开着 code mode，模型不直接调 `tower`，而是每次写一小段 JavaScript，在脚本里调 `tools.mcp__tower__tower({command: ...})`。这一局 76 段脚本里有 6 段出现了循环或者一次调了多条命令，其余都是一段脚本一条命令。题面里不许写程序去搜的那条规则管不到这里。要严格执行，得让 Codex 不走脚本这条路，怎么关我还没查。
+
+## 观战
+
+```bash
+node viewer/server.js
+```
+
+然后打开 <http://localhost:8152>。页面只连本机，服务只读 `runs/` 和容器里的会话记录，不会碰正在跑的那一局。换端口加 `--port`，`runs/` 不在默认位置加 `--runs`。
+
+页面中间是原版游戏的画面。它在页面里把 `vendor/51` 的原版游戏整个跑起来，按这一局的录像去驱动：每来一条命令，游戏就把这条命令对应的几步真的走一遍，走位、开门、战斗、祭坛的选项框都是游戏自己画的。拖时间轴或者跳到任意一条命令时，用的是游戏自己的存档格式直接读档，所以是瞬间到位的。
+
+旁边的实况把两样东西按时间合在一起：`tower` 的每条命令和它的输出，以及 Codex 的会话记录（它说的话、它写的调用脚本、每一轮的起止）。Codex 的思考内容是加密的，只能看到次数。对局进行中时会话记录从容器里读，结束后读拷出来的 `codex_sessions/`。别的 agent 和不走容器的 `mota50` 目前只有命令这一半，模型说了什么要去 `inspect view` 里看。
+
+底下是楼层、生命、攻击、防御随命令的变化，一条按楼层分段的时间轴，和回放控制。键盘左右键是上一条下一条，空格播放暂停，L 回到最新。
+
+画面下方的“文字”可以切到模型执行 `show` 时看到的那段文字，用来对照它实际拿到的信息。
+
+页面里的游戏只是显示器，成绩以裁判为准。每显示一帧，页面都会拿游戏里的楼层、属性、位置、录像长度和服务端算出来的对一遍，对不上就重新读档，还对不上会在画面下方标“画面没跟上”。
 
 ## 和浏览器原版对拍
 

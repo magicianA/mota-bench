@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>观战台 · mota-bench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Martian+Mono:wght@300;400;500;700&family=ZCOOL+QingKe+HuangYou&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0f0d0b; --panel: #18140f; --panel2: #201b14; --rule: #2e271d; --rule2: #43392b;
+  --ink: #efe6d3; --ink2: #b9ad96; --ink3: #7f745f;
+  --amber: #f2a93b; --line: #c98500; --verd: #58b8a0; --warn: #ff9a8a; --x: #9a86d8;
+  --mono: 'Martian Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --disp: 'ZCOOL QingKe HuangYou', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+  --cjk: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+html { overflow: auto; }
+body {
+  min-height: 460px; /* a window smaller than this scrolls instead of squeezing the game to nothing */
+  color: var(--ink); font: 12px/1.5 var(--mono), var(--cjk);
+  background:
+    radial-gradient(900px 480px at 12% -8%, #2a2013 0%, transparent 62%),
+    radial-gradient(700px 420px at 100% 110%, #1b1f1a 0%, transparent 60%),
+    repeating-linear-gradient(0deg, transparent 0 31px, #ffffff05 31px 32px),
+    repeating-linear-gradient(90deg, transparent 0 31px, #ffffff04 31px 32px),
+    var(--bg);
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100dvh; overflow: hidden;
+}
+button, select, input { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+.cjk { font-family: var(--cjk); }
+.muted { color: var(--ink3); }
+
+/* ------------------------------------------------------------ top bar */
+.top { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; padding: 8px 14px 6px; min-width: 0; }
+.brand { font: 23px/1 var(--disp); letter-spacing: 2px; color: var(--amber); text-shadow: 0 0 22px #f2a93b44; white-space: nowrap; }
+.brand small { font: 10px var(--mono); letter-spacing: 3px; color: var(--ink3); margin-left: 8px; text-shadow: none; }
+#sessions { flex: 1 1 150px; min-width: 0; max-width: 380px; background: var(--panel); border: 1px solid var(--rule2); border-radius: 4px; padding: 4px 6px; }
+.pill { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--rule2); letter-spacing: 1.5px; font: 500 12px var(--cjk); white-space: nowrap; }
+.pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink3); }
+.pill.live { border-color: #7a3a2c; color: #ffb9a8; }
+.pill.live i { background: #ff5a3d; animation: beat 1.4s infinite; }
+.pill.done { color: var(--verd); border-color: #2c5c50; } .pill.done i { background: var(--verd); }
+@keyframes beat { 0% { box-shadow: 0 0 0 0 #ff5a3d99; } 70% { box-shadow: 0 0 0 9px #ff5a3d00; } 100% { box-shadow: 0 0 0 0 #ff5a3d00; } }
+.meters { display: flex; gap: 18px; flex: 1 1 360px; justify-content: flex-end; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.meters::-webkit-scrollbar { display: none; }
+.meter { display: flex; flex-direction: column; flex: none; }
+.meter b { font-weight: 500; font-size: 12px; white-space: nowrap; }
+.meter span { font: 10px var(--cjk); color: var(--ink3); letter-spacing: 1px; white-space: nowrap; }
+
+/* the tower, one notch per floor */
+.rail { display: flex; gap: 2px; padding: 0 14px; height: 7px; }
+.rail div { flex: 1 1 0; border-radius: 1px; background: #2f271c; transition: background .3s; }
+.rail div.seen { background: #6b5320; }
+.rail div.here { background: var(--amber); box-shadow: 0 0 9px #f2a93bcc; }
+.rail div.goal { box-shadow: inset 0 0 0 1px var(--verd); }
+.rail div.goal.here { box-shadow: 0 0 9px #f2a93bcc, inset 0 0 0 1px var(--verd); }
+
+/* ------------------------------------------------------------ stage */
+.stage { display: grid; gap: 12px; padding: 10px 14px; min-height: 0; min-width: 0; }
+.stage[data-arr="side"] { grid-template-columns: auto minmax(0, 1fr); }
+.stage[data-arr="stack"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.screen { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; min-height: 0; }
+.tv { position: relative; flex: none; width: 388px; height: 630px; background: #000; border-radius: 5px; overflow: hidden; box-shadow: 0 0 0 1px var(--rule2), 0 0 0 4px #0b0a08, 0 0 0 5px var(--rule), 0 18px 44px #000b; }
+.tv iframe { display: block; border: 0; width: 388px; height: 630px; background: #000; }
+.tv pre { position: absolute; inset: 0; margin: 0; padding: 10px 12px; overflow: auto; background: #0b0a08; color: var(--ink2); font: 10.5px/1.4 var(--mono), var(--cjk); white-space: pre; }
+.shield { position: absolute; inset: 0; }
+.veil { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 18px; background: #0b0a08; color: var(--ink3); font: 13px/1.7 var(--cjk); }
+.caption { display: flex; align-items: flex-start; gap: 8px; width: 388px; max-width: 100%; height: 46px; flex: none; }
+.now { flex: 1 1 auto; min-width: 0; }
+.now .l1, .now .l2 { display: flex; align-items: center; gap: 8px; height: 23px; overflow: hidden; white-space: nowrap; }
+.now .l2 { gap: 6px; }
+.now .ix { color: var(--ink3); flex: none; }
+.now .cmd { color: var(--amber); font-weight: 500; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.now .cmd.fail { color: var(--warn); }
+.chip { padding: 1px 8px; border: 1px solid var(--rule2); border-radius: 99px; font: 11px var(--cjk); color: var(--ink2); white-space: nowrap; }
+.chip.up { border-color: #3c6a4a; color: #bfe8c9; } .chip.down { border-color: #7a3a2c; color: #ffc4b8; }
+.chip.warn { border-color: #7a3a2c; color: var(--warn); }
+.seg { display: inline-flex; flex: none; border: 1px solid var(--rule2); border-radius: 99px; overflow: hidden; }
+.seg button { background: none; border: 0; padding: 2px 10px; cursor: pointer; font: 11px var(--cjk); color: var(--ink2); }
+.seg button.on { background: var(--amber); color: #1c1203; }
+
+/* ------------------------------------------------------------ feed */
+.feed { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.feedbar { display: flex; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--rule); align-items: center; flex-wrap: wrap; }
+.feedbar .ttl { font: 10px var(--cjk); letter-spacing: 2px; color: var(--ink3); margin-right: 4px; }
+.tab { background: none; border: 1px solid var(--rule2); border-radius: 99px; padding: 1px 10px; cursor: pointer; font: 11px var(--cjk); color: var(--ink2); }
+.tab.on { background: var(--amber); border-color: var(--amber); color: #1c1203; }
+.list { overflow: auto; min-height: 0; flex: 1; padding: 4px 0 12px; }
+.it { padding: 5px 12px 5px 9px; border-left: 3px solid transparent; }
+.it.frame, .it.code { cursor: pointer; }
+.it.frame:hover { background: #ffffff06; }
+.it.frame.cur { background: #f2a93b12; border-left-color: var(--amber); }
+.it .hd { display: flex; gap: 8px; align-items: baseline; }
+.it .ix, .it .tm { color: var(--ink3); flex: none; }
+.it .cmd { color: var(--amber); word-break: break-all; min-width: 0; }
+.it.fail .cmd { color: var(--warn); }
+.it.look .cmd { color: var(--ink2); } .it.rewind .cmd { color: var(--x); }
+.it pre { margin: 3px 0 0; padding-left: 10px; border-left: 1px solid var(--rule2); white-space: pre-wrap; word-break: break-word; color: var(--ink2); font: 11px/1.45 var(--mono), var(--cjk); max-height: 4.4em; overflow: hidden; }
+.it pre.grid { white-space: pre; word-break: normal; }
+.it.cur pre { max-height: 16em; overflow: auto; }
+.it.open pre { max-height: none; overflow: auto; }
+.it.say { border-left-color: var(--verd); background: #58b8a00d; margin: 4px 0; }
+.it.say .who { color: var(--verd); letter-spacing: 1px; font-size: 11px; }
+.it.say p { margin: 2px 0 0; font: 13px/1.6 var(--cjk); color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+.it.code .cmd { color: var(--ink3); } .it.code pre { color: #9d927c; }
+.it.mark { text-align: center; color: var(--ink3); font: 11px var(--cjk); letter-spacing: 1px; padding: 7px 12px; }
+.it.mark::before, .it.mark::after { content: ''; display: inline-block; width: 22px; height: 1px; background: var(--rule2); vertical-align: middle; margin: 0 8px; }
+.tag { font: 10px var(--cjk); color: var(--x); }
+.empty { padding: 26px 16px; color: var(--ink3); font-family: var(--cjk); text-align: center; }
+
+/* ------------------------------------------------------------ deck */
+.deck { border-top: 1px solid var(--rule); padding: 7px 14px 10px; background: #0c0b09; min-width: 0; }
+.charts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 6px; }
+.chart { position: relative; min-width: 0; }
+.chart .cap { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.chart .cap span { font: 10px var(--cjk); letter-spacing: 2px; color: var(--ink3); white-space: nowrap; }
+.chart .cap b { font-weight: 500; color: var(--ink); white-space: nowrap; }
+.chart svg { display: block; width: 100%; height: 40px; cursor: crosshair; }
+.chart .grid { stroke: var(--rule2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart .ln { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.chart .ph { stroke: var(--ink); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart .xh { stroke: var(--ink3); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.strip { position: relative; height: 15px; border-radius: 3px; overflow: hidden; background: var(--panel2); margin-bottom: 6px; cursor: pointer; }
+.strip span { position: absolute; top: 0; bottom: 0; font-size: 9px; line-height: 15px; padding-left: 3px; color: #1c1203; overflow: hidden; white-space: nowrap; border-left: 2px solid #0c0b09; }
+.strip i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 0 1px #0c0b09; pointer-events: none; }
+.transport { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tb { background: var(--panel); border: 1px solid var(--rule2); border-radius: 4px; padding: 3px 7px; cursor: pointer; min-width: 30px; }
+.tb:hover { border-color: var(--amber); }
+.tb.on { background: var(--amber); border-color: var(--amber); color: #1c1203; }
+.tb.livebtn { letter-spacing: 2px; }
+#speed { background: var(--panel); border: 1px solid var(--rule2); border-radius: 4px; padding: 3px 4px; }
+input[type=range] { flex: 1 1 60px; min-width: 60px; accent-color: var(--amber); height: 18px; }
+.read { color: var(--ink2); white-space: nowrap; }
+.tip { position: fixed; z-index: 20; pointer-events: none; background: #0b0a08f2; border: 1px solid var(--rule2); border-radius: 5px; padding: 6px 9px; font: 11px/1.5 var(--mono), var(--cjk); max-width: 300px; white-space: pre-wrap; display: none; box-shadow: 0 8px 24px #000a; }
+.tip b { font-weight: 500; color: var(--ink); } .tip span { color: var(--ink2); }
+
+@media (max-width: 760px) {
+  .meters { flex-basis: 100%; justify-content: flex-start; gap: 14px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); padding-right: 24px; }
+  .brand { font-size: 20px; } .brand small { display: none; }
+  .stage, .top, .deck { padding-left: 10px; padding-right: 10px; } .rail { padding: 0 10px; }
+  .charts { gap: 8px; }
+}
+/* when space is short the game gets it: the floor strip still shows where the session went */
+@media (max-width: 420px), (max-height: 700px) { .charts { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">魔塔观战台<small>MOTA-BENCH</small></div>
+  <select id="sessions" aria-label="对局"></select>
+  <span class="pill" id="pill"><i></i><span id="pilltext">读取中</span></span>
+  <div class="meters" id="meters"></div>
+</header>
+<div class="rail" id="rail" aria-hidden="true"></div>
+
+<main class="stage" id="stage" data-arr="stack">
+  <section class="screen">
+    <div class="tv" id="tv">
+      <iframe id="game" title="游戏画面" tabindex="-1" scrolling="no"></iframe>
+      <pre id="textview" hidden></pre>
+      <div class="shield" id="shield" title="这是回放画面，不能操作"></div>
+      <div class="veil" id="veil">正在载入原版游戏…</div>
+    </div>
+    <div class="caption" id="caption">
+      <div class="now" id="now"></div>
+      <div class="seg" role="group" aria-label="画面">
+        <button data-v="game" class="on" title="原版游戏的画面">实机</button>
+        <button data-v="text" title="模型执行 show 时看到的文字">文字</button>
+      </div>
+    </div>
+  </section>
+  <section class="feed">
+    <div class="feedbar">
+      <span class="ttl">实况</span>
+      <button class="tab on" data-f="all">全部</button>
+      <button class="tab" data-f="frame">命令</button>
+      <button class="tab" data-f="say">发言</button>
+      <button class="tab" data-f="code">脚本</button>
+    </div>
+    <div class="list" id="list"></div>
+  </section>
+</main>
+
+<footer class="deck">
+  <div class="charts" id="charts"></div>
+  <div class="strip" id="strip"></div>
+  <div class="transport">
+    <button class="tb" id="first" title="回到开局">⏮</button>
+    <button class="tb" id="prev" title="上一条命令 (←)">◀</button>
+    <button class="tb" id="play" title="播放 / 暂停 (空格)">▶</button>
+    <button class="tb" id="next" title="下一条命令 (→)">▶▏</button>
+    <select id="speed" title="回放速度"><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="16">16×</option><option value="64">64×</option></select>
+    <input type="range" id="seek" min="0" max="0" value="0" aria-label="时间轴">
+    <span class="read" id="read"></span>
+    <button class="tb livebtn" id="live" title="跟随最新进度 (L)">LIVE</button>
+  </div>
+</footer>
+<div class="tip" id="tip"></div>
+
+<script src="/driver.js"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const S = { id: null, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, filter: 'all', open: new Set(), outs: new Map(), timer: null, view: 'game', shown: null };
+// The original game in the iframe: the driver, what it shows right now, and its natural size.
+const G = { drv: null, ready: false, failed: null, at: null, running: false, saves: new Map(), box: null };
+let NAT = { wide: { w: 640, h: 422, steps: [1, 1.25, 1.5, 1.75, 2] }, tall: { w: 388, h: 630, steps: [1, 1.25, 1.5, 1.75, 2] } };
+const CHARTS = [['floorN', '楼层'], ['hp', '生命'], ['atk', '攻击'], ['def', '防御']];
+const num = (n) => (n == null ? '—' : Number(n).toLocaleString('en-US'));
+const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(0) + 'K' : String(n));
+const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+const floorNum = (id) => Number(String(id || '').replace(/\D/g, '')) || 0;
+
+// ------------------------------------------------------------ data
+async function loadSessions() {
+  let list;
+  try { list = await (await fetch('/api/sessions')).json(); } catch (e) { return; }
+  const sel = $('sessions');
+  const keep = sel.value;
+  sel.replaceChildren(...list.map((s) => {
+    const o = el('option', null, (s.live ? '● ' : '') + s.id + ' · ' + s.commands + ' 条命令' + (s.floor ? ' · ' + s.floor : ''));
+    o.value = s.id; return o;
+  }));
+  let hash = '';
+  try { hash = decodeURIComponent(location.hash.slice(1)); } catch (e) { hash = ''; }
+  const want = keep || hash || (list.find((s) => s.live) || list[0] || {}).id;
+  if (want && list.some((s) => s.id === want)) sel.value = want;
+  if (sel.value && sel.value !== S.id) pick(sel.value);
+}
+function pick(id) {
+  Object.assign(S, { id, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, open: new Set(), outs: new Map(), shown: null });
+  clearInterval(S.timer);
+  G.at = null;
+  if (G.drv) G.drv.hurry();
+  try { history.replaceState(null, '', '#' + encodeURIComponent(id)); } catch (e) { /* not essential */ }
+  $('list').replaceChildren(el('div', 'empty', '正在读取这一局…'));
+  if (G.ready) veil('正在读取这一局…');
+  render();
+}
+async function poll() {
+  let wait = 1500;
+  try {
+    if (S.id) {
+      const id = S.id;
+      const r = await (await fetch('/api/session/' + encodeURIComponent(id) + '/poll?f=' + S.frames.length + '&e=' + S.events.length)).json();
+      if (id === S.id && !r.error) {
+        for (const f of r.frames) { f.floorN = floorNum(f.floor); S.frames.push(f); }
+        for (const e of r.events) { S.events.push(e); if (e.kind === 'out') S.outs.set(e.call, e); }
+        S.status = r.status;
+        if (r.status.catchingUp || r.frames.length >= 400 || r.events.length >= 1500) wait = 120;
+        else if (r.status.live) wait = 1000;
+        const last = S.frames.length - 1;
+        if (S.follow && last >= 0 && S.cur !== last) {
+          S.cur = last;
+          // A command that has just been played is worth watching. A backlog (opening a session
+          // that already has history) is not: go straight to its end.
+          S.walk = !r.status.catchingUp && r.frames.length <= 3;
+          if (G.drv && G.at && last - G.at.i > 3) G.drv.hurry();
+        } else if (S.cur < 0 && last >= 0) S.cur = 0;
+        render(r.frames.length + r.events.length > 0);
+        direct();
+      }
+    }
+  } catch (e) { /* the server may be restarting; try again */ }
+  setTimeout(poll, wait);
+}
+
+// ------------------------------------------------------------ the game on screen
+function veil(text) {
+  const v = $('veil');
+  v.hidden = !text;
+  if (text) v.textContent = text;
+}
+async function bootGame() {
+  const fr = $('game');
+  try {
+    const loaded = new Promise((resolve) => fr.addEventListener('load', resolve, { once: true }));
+    fr.src = '/tower/index.html';
+    await loaded;
+    if (!fr.contentDocument || !fr.contentDocument.getElementById('gameGroup')) throw new Error('塔的文件不在');
+    const drv = new GameDriver(fr.contentWindow);
+    await drv.boot(90000);
+    NAT = drv.measure(fr);
+    G.drv = drv; G.ready = true; G.box = null;
+    layout();
+    veil(S.frames.length ? '正在读取这一局…' : '等待第一条命令…');
+    direct();
+  } catch (e) {
+    G.failed = '原版游戏没能载入（' + (e && e.message || e) + '）。先运行 python3 scripts/fetch_tower.py，再刷新。下面可以切到文字。';
+    veil(G.failed);
+    setView('text');
+  }
+}
+async function saveText(id, key) {
+  const k = id + '/' + key;
+  if (G.saves.has(k)) return G.saves.get(k);
+  let text = null;
+  try {
+    const r = await fetch('/api/session/' + encodeURIComponent(id) + '/save?k=' + encodeURIComponent(key));
+    if (r.ok) text = await r.text();
+  } catch (e) { text = null; }
+  if (text != null) {
+    G.saves.set(k, text);
+    if (G.saves.size > 240) G.saves.delete(G.saves.keys().next().value);
+  }
+  return text;
+}
+function sameState(st, f) {
+  return !!st && st.routeLen === f.routeLen && st.floor === f.floor && st.hp === f.hp && st.atk === f.atk &&
+    st.def === f.def && st.gold === f.gold && st.x === f.hero.x && st.y === f.hero.y;
+}
+const playSpeed = () => Number($('speed').value) || 4;
+function replaySpeed(n) {
+  const k = S.playing ? playSpeed() : 2; // following a live game: a little brisker than a player
+  let s = k <= 1 ? 2 : k <= 2 ? 3 : k <= 4 ? 6 : k <= 16 ? 12 : 24;
+  if (n > 150) s = 24; else if (n > 50) s = Math.max(s, 12); else if (n > 20) s = Math.max(s, 6);
+  return s;
+}
+/** Jump: load the game's own save for this moment, then play what little came after it. */
+async function jump(id, f) {
+  const drv = G.drv;
+  if (!f.base) {
+    const r = await drv.fresh(S.status && S.status.seed, f.tail || []);
+    return r.ok && sameState(drv.state(), f);
+  }
+  const text = await saveText(id, f.base);
+  if (text == null) return false;
+  if (!(await drv.load(text))) return false;
+  if (f.tail && f.tail.length) {
+    const r = await drv.play(f.tail, 24);
+    if (!r.ok) return false;
+  }
+  return sameState(drv.state(), f);
+}
+/** Bring the game to frame i. When it continues what is on screen, let the game play it. */
+async function show(id, i, walk) {
+  const f = S.frames[i], prev = S.frames[i - 1], drv = G.drv, at = G.at;
+  const cont = !!(f.d && prev && at && at.id === id && at.i === i - 1 && !at.bad && sameState(drv.state(), prev));
+  if (cont && !f.d.length) return true; // a look around, or an action the game refused
+  if (cont && walk) {
+    const r = await drv.play(f.d, replaySpeed(f.d.length));
+    if (r.ok && sameState(drv.state(), f)) return true;
+  }
+  return jump(id, f);
+}
+async function direct() {
+  if (G.running || !G.ready) return;
+  G.running = true;
+  try {
+    for (;;) {
+      const id = S.id, cur = S.cur, f = S.frames[cur];
+      if (!f) break;
+      const at = G.at;
+      const here = !!(at && at.id === id && at.i === cur);
+      if (here && (!at.bad || at.tries >= 4)) {
+        if (!S.playing) break;
+        await sleep(Math.max(40, 640 / playSpeed()));
+        if (!S.playing || S.id !== id || S.cur !== cur) continue;
+        if (cur >= S.frames.length - 1) { setPlaying(false); break; }
+        S.cur = cur + 1; S.walk = true;
+        render();
+        continue;
+      }
+      if (here) await sleep(1500); // could not show it yet: the server may still be replaying
+      // In a background tab the browser slows timers to a crawl and nobody is watching: jump.
+      const near = !!(at && at.id === id && !at.bad && S.walk && !document.hidden && cur > at.i && cur - at.i <= 3);
+      const i = near ? at.i + 1 : cur;
+      const ok = await show(id, i, near);
+      if (S.id !== id) { G.at = null; continue; }
+      G.at = { id, i, bad: !ok, tries: here && at.bad ? at.tries + 1 : 0 };
+      if (ok) veil('');
+      renderNow();
+    }
+  } catch (e) {
+    console.warn('[viewer] could not drive the game', e);
+  } finally {
+    G.running = false;
+  }
+}
+
+// ------------------------------------------------------------ layout
+function scaleFor(w, h, tall) {
+  const n = tall ? NAT.tall : NAT.wide;
+  const r = Math.min(w / n.w, h / n.h);
+  if (!(r > 0)) return 0;
+  const steps = n.steps && n.steps.length ? n.steps : [1];
+  if (r < steps[0]) return r;
+  let best = steps[0];
+  for (const v of steps) if (v <= r) best = v;
+  return best;
+}
+/**
+ * The game comes in two shapes (panels beside the map, or above and below it) and the feed
+ * can sit beside the game or under it. Take the combination that makes the map largest.
+ */
+function layout() {
+  const stage = $('stage'), cs = getComputedStyle(stage);
+  const SW = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const SH = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  if (!(SW > 40 && SH > 40)) return;
+  const CAP = 54, GAP = 12, FEED_W = 320, FEED_H = 130; // caption under the game; the least the feed needs
+  const opts = [
+    { arr: 'side', tall: false, w: SW - FEED_W - GAP, h: SH - CAP },
+    { arr: 'side', tall: true, w: SW - FEED_W - GAP, h: SH - CAP },
+    { arr: 'stack', tall: false, w: SW, h: SH - CAP - FEED_H - GAP },
+    { arr: 'stack', tall: true, w: SW, h: SH - CAP - FEED_H - GAP },
+  ];
+  let best = null;
+  for (const o of opts) {
+    o.s = o.w > 80 && o.h > 80 ? scaleFor(o.w, o.h, o.tall) : 0;
+    if (best === null || o.s > best.s + 1e-6) best = o;
+  }
+  if (!(best.s > 0)) { best = opts[3]; best.s = Math.max(0.15, scaleFor(Math.max(SW, 80), Math.max(SH * 0.5, 80), true)); }
+  const n = best.tall ? NAT.tall : NAT.wide;
+  const w = Math.ceil(n.w * best.s), h = Math.ceil(n.h * best.s);
+  stage.dataset.arr = best.arr;
+  const key = best.arr + ':' + w + 'x' + h;
+  if (key === G.box) return;
+  G.box = key;
+  const tv = $('tv'), fr = $('game');
+  tv.style.width = fr.style.width = w + 'px';
+  tv.style.height = fr.style.height = h + 'px';
+  $('caption').style.width = Math.max(w, Math.min(SW, 300)) + 'px';
+  if (G.ready) G.drv.resize();
+}
+
+// ------------------------------------------------------------ what is on screen now
+function setView(v) {
+  S.view = v;
+  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  $('textview').hidden = v !== 'text';
+  $('shield').hidden = v === 'text'; // the text can be scrolled and selected; the game must not be touched
+  if (v === 'text') $('veil').hidden = true;
+  else if (G.failed) veil(G.failed);
+}
+function renderNow() {
+  const f = S.frames[S.cur], box = $('now');
+  if (!f) { box.replaceChildren(el('span', 'muted cjk', S.id ? '等待第一条命令…' : '还没有对局')); $('textview').textContent = ''; return; }
+  const prev = S.frames[S.cur - 1];
+  const l1 = el('div', 'l1'), l2 = el('div', 'l2');
+  const cmd = el('span', 'cmd' + (f.ok ? '' : ' fail'), f.line);
+  cmd.title = f.line;
+  l1.append(el('span', 'ix', '#' + (f.i + 1) + ' · ' + clock(f.t - S.frames[0].t)), cmd);
+  const at = G.at;
+  if (S.view === 'game' && at && at.id === S.id && at.i === S.cur && at.bad) l2.appendChild(el('span', 'chip warn', '画面没跟上'));
+  if (!f.ok) l2.appendChild(el('span', 'chip warn', '游戏没有接受'));
+  if (f.waiting) l2.appendChild(el('span', 'chip warn', '等待选择'));
+  if (f.over) l2.appendChild(el('span', 'chip up', '游戏结束'));
+  if (f.desync) l2.appendChild(el('span', 'chip warn', '重放与日志不一致'));
+  if (prev && prev.floor !== f.floor) l2.appendChild(el('span', 'chip', prev.floorN + ' → ' + f.floorN + ' 层'));
+  for (const [k, label] of [['hp', '生命'], ['atk', '攻击'], ['def', '防御'], ['gold', '金币']]) {
+    const d = prev ? f[k] - prev[k] : 0;
+    if (d) l2.appendChild(el('span', 'chip ' + (d > 0 ? 'up' : 'down'), label + ' ' + (d > 0 ? '+' : '−') + num(Math.abs(d))));
+  }
+  if (!l2.children.length) l2.appendChild(el('span', 'muted cjk', f.kind === 'look' ? '只是查看，没有动' : f.kind === 'save' ? '存了一个档' : '属性没有变化'));
+  box.replaceChildren(l1, l2);
+  $('textview').textContent = f.view.screen || '';
+}
+function renderRail(f) {
+  const rail = $('rail');
+  if (!rail.children.length) for (let n = 1; n <= 50; n++) rail.appendChild(el('div'));
+  const goal = S.status && S.status.meta && S.status.meta.target;
+  [...rail.children].forEach((d, k) => {
+    const n = k + 1;
+    d.className = (f && n === f.floorN ? 'here' : f && n <= f.maxFloor ? 'seen' : '') + (goal === n ? ' goal' : '');
+    d.title = n + ' 层' + (goal === n ? '（目标）' : '');
+  });
+}
+
+// ------------------------------------------------------------ feed
+function itemsUpTo(cur) {
+  const limit = cur + 1 < S.frames.length ? S.frames[cur + 1].t : Infinity;
+  const out = [];
+  let thinks = 0;
+  const flush = (t) => { if (thinks) { out.push({ type: 'think', t, n: thinks }); thinks = 0; } };
+  let fi = 0, ei = 0;
+  while (fi <= cur || ei < S.events.length) {
+    const f = fi <= cur ? S.frames[fi] : null, e = ei < S.events.length ? S.events[ei] : null;
+    if (f && (!e || f.t <= e.t)) { flush(f.t); out.push({ type: 'frame', t: f.t, f }); fi++; continue; }
+    if (!e || e.t >= limit) { if (!f) break; continue; }
+    ei++;
+    if (e.kind === 'think') { if (e.text) { flush(e.t); out.push({ type: 'say', t: e.t, e, who: '思考摘要' }); } else thinks++; continue; }
+    if (e.kind === 'out') continue;
+    flush(e.t);
+    out.push({ type: e.kind, t: e.t, e });
+  }
+  return out;
+}
+function renderFeed(moved) {
+  const list = $('list');
+  if (!S.frames.length) { list.replaceChildren(el('div', 'empty', S.status && S.status.total ? '正在重放命令日志…' : '还没有命令。对局开始后这里会实时滚动。')); return; }
+  const t0 = S.frames[0].t;
+  const all = itemsUpTo(S.cur).filter((it) => S.filter === 'all' || it.type === S.filter || (S.filter === 'say' && it.type === 'task'));
+  const nodes = [];
+  for (const it of all.slice(-240)) {
+    if (it.type === 'frame') {
+      const f = it.f, key = 'f' + f.i;
+      const d = el('div', 'it frame ' + f.kind + (f.ok ? '' : ' fail') + (f.i === S.cur ? ' cur' : '') + (S.open.has(key) ? ' open' : ''));
+      const hd = el('div', 'hd'); hd.append(el('span', 'ix', '#' + (f.i + 1)), el('span', 'tm', clock(f.t - t0)), el('span', 'cmd', f.line));
+      if (f.desync) hd.appendChild(el('span', 'tag', '重放不一致'));
+      d.append(hd, el('pre', /^\s+0\s+1\s+2\s/m.test(f.text) ? 'grid' : null, f.text));
+      d.onclick = () => {
+        if (S.cur === f.i) { if (S.open.has(key)) S.open.delete(key); else S.open.add(key); renderFeed(false); return; }
+        S.follow = false; setPlaying(false); seek(f.i);
+      };
+      nodes.push(d);
+    } else if (it.type === 'say') {
+      const d = el('div', 'it say'); d.append(el('div', 'who', (it.who || 'CODEX') + ' · ' + clock(it.t - t0)), el('p', null, it.e.text)); nodes.push(d);
+    } else if (it.type === 'code') {
+      const key = 'c' + it.e.i, o = S.outs.get(it.e.call);
+      const d = el('div', 'it code' + (S.open.has(key) ? ' open' : ''));
+      const hd = el('div', 'hd'); hd.append(el('span', 'ix', 'js'), el('span', 'tm', clock(it.t - t0)), el('span', 'cmd', '模型写的调用脚本' + (o ? '' : ' · 执行中')));
+      d.append(hd, el('pre', null, it.e.code + (S.open.has(key) && o ? '\n\n— 输出 —\n' + o.text : '')));
+      d.onclick = () => { if (S.open.has(key)) S.open.delete(key); else S.open.add(key); renderFeed(false); };
+      nodes.push(d);
+    } else if (it.type === 'think') {
+      nodes.push(el('div', 'it mark', '思考 ×' + it.n + '（内容已加密）'));
+    } else if (it.type === 'task') {
+      const txt = it.e.phase === 'start' ? 'Codex 开始一轮' : it.e.phase === 'end' ? 'Codex 结束了这一轮' + (it.e.ms ? '，用时 ' + clock(it.e.ms) : '') : '出错：' + (it.e.text || '');
+      nodes.push(el('div', 'it mark', txt));
+      if (it.e.phase === 'end' && it.e.text) { const d = el('div', 'it say'); d.append(el('div', 'who', 'CODEX 的收尾发言'), el('p', null, it.e.text)); nodes.push(d); }
+    } else if (it.type === 'user') {
+      const d = el('div', 'it code'); const hd = el('div', 'hd'); hd.append(el('span', 'ix', '→'), el('span', 'tm', clock(it.t - t0)), el('span', 'cmd', 'harness 给它的话'));
+      d.append(hd, el('pre', null, it.e.text)); d.onclick = () => d.classList.toggle('open'); nodes.push(d);
+    }
+  }
+  const stick = moved || list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  const top = list.scrollTop;
+  list.replaceChildren(...nodes);
+  list.scrollTop = stick ? list.scrollHeight : top;
+}
+
+// ------------------------------------------------------------ charts and transport
+function renderCharts() {
+  const box = $('charts'), n = S.frames.length;
+  if (!box.children.length) {
+    for (const [key, label] of CHARTS) {
+      const w = el('div', 'chart'); w.dataset.key = key;
+      const cap = el('div', 'cap'); cap.append(el('span', null, label), el('b'));
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('viewBox', '0 0 100 40');
+      for (const [tag, cls] of [['line', 'grid'], ['path', 'ln'], ['line', 'xh'], ['line', 'ph']]) {
+        const e = document.createElementNS('http://www.w3.org/2000/svg', tag); e.setAttribute('class', cls); svg.appendChild(e);
+      }
+      svg.querySelector('.xh').style.display = 'none';
+      w.append(cap, svg);
+      svg.addEventListener('pointermove', (ev) => hoverChart(w, ev));
+      svg.addEventListener('pointerleave', () => { svg.querySelector('.xh').style.display = 'none'; hideTip(); });
+      svg.addEventListener('click', (ev) => { S.follow = false; setPlaying(false); seek(chartIndex(svg, ev)); });
+      box.appendChild(w);
+    }
+  }
+  for (const w of box.children) {
+    const key = w.dataset.key, svg = w.querySelector('svg');
+    if (!n) { svg.querySelector('.ln').setAttribute('d', ''); w.querySelector('.cap b').textContent = ''; continue; }
+    const vals = S.frames.map((f) => f[key]);
+    let max = key === 'floorN' ? 2 : 1;
+    for (const v of vals) if (v > max) max = v;
+    const min = key === 'floorN' ? 1 : 0;
+    const X = (i) => (n > 1 ? i / (n - 1) * 100 : 0), Y = (v) => 37 - (v - min) / (max - min || 1) * 33;
+    let d = 'M0,' + Y(vals[0]).toFixed(2);
+    for (let i = 1; i < n; i++) { if (vals[i] !== vals[i - 1] || i === n - 1) d += 'H' + X(i).toFixed(2) + 'V' + Y(vals[i]).toFixed(2); }
+    svg.querySelector('.ln').setAttribute('d', d);
+    const g = svg.querySelector('.grid'); g.setAttribute('x1', 0); g.setAttribute('x2', 100); g.setAttribute('y1', 38.5); g.setAttribute('y2', 38.5);
+    const ph = svg.querySelector('.ph'); const x = X(Math.max(0, S.cur)); ph.setAttribute('x1', x); ph.setAttribute('x2', x); ph.setAttribute('y1', 1); ph.setAttribute('y2', 39);
+    w.querySelector('.cap b').textContent = S.cur >= 0 ? num(vals[S.cur]) : '';
+    w.querySelector('.cap span').title = '最高 ' + num(max);
+  }
+}
+function chartIndex(svg, ev) {
+  const r = svg.getBoundingClientRect();
+  return Math.max(0, Math.min(S.frames.length - 1, Math.round((ev.clientX - r.left) / r.width * (S.frames.length - 1))));
+}
+function hoverChart(w, ev) {
+  if (!S.frames.length) return;
+  const svg = w.querySelector('svg'), i = chartIndex(svg, ev), f = S.frames[i];
+  const xh = svg.querySelector('.xh'), x = S.frames.length > 1 ? i / (S.frames.length - 1) * 100 : 0;
+  xh.style.display = ''; xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('y1', 1); xh.setAttribute('y2', 39);
+  const label = CHARTS.find((c) => c[0] === w.dataset.key)[1];
+  showTip(ev, [[num(f[w.dataset.key]), label], ['#' + (i + 1) + ' · ' + f.floorN + ' 层', clock(f.t - S.frames[0].t)], [f.line.slice(0, 40), '']]);
+}
+function renderStrip() {
+  const n = S.frames.length, strip = $('strip');
+  if (!n) { strip.replaceChildren(); return; }
+  const segs = []; let start = 0;
+  for (let i = 1; i <= n; i++) {
+    if (i === n || S.frames[i].floorN !== S.frames[start].floorN) { segs.push([start, i, S.frames[start].floorN]); start = i; }
+  }
+  const nodes = segs.map(([a, b, fl]) => {
+    const s = el('span', null, (b - a) / n > 0.04 ? fl : '');
+    s.style.left = a / n * 100 + '%'; s.style.width = (b - a) / n * 100 + '%';
+    s.style.background = `hsl(${36 + (fl % 2) * 6} ${58 + (fl % 3) * 6}% ${30 + Math.min(fl, 50) * 0.7 + (fl % 2) * 7}%)`;
+    s.title = fl + ' 层：第 ' + (a + 1) + ' 到 ' + b + ' 条命令';
+    s.onclick = () => { S.follow = false; setPlaying(false); seek(a); };
+    return s;
+  });
+  const head = el('i'); head.style.left = (Math.max(0, S.cur) + 0.5) / n * 100 + '%';
+  strip.replaceChildren(...nodes, head);
+}
+function renderHeader() {
+  const st = S.status, live = st && st.live, done = st && st.result;
+  $('pill').className = 'pill' + (live ? ' live' : done ? ' done' : '');
+  $('pilltext').textContent = !st ? '读取中' : live ? '进行中' : done ? '已结束' : '已停止';
+  const m = [];
+  const add = (v, label) => { const d = el('div', 'meter'); d.append(el('b', null, v), el('span', null, label)); m.push(d); };
+  if (st) {
+    if (st.agent && st.agent.model) add(st.agent.model + (st.agent.effort ? ' · ' + st.agent.effort : ''), '模型 · 推理强度');
+    else if (st.meta && st.meta.model && st.meta.model !== 'none/none') add(String(st.meta.model), '模型');
+    if (done) add('最高 ' + st.result.max_floor + ' 层' + (st.result.won ? ' · 通关' : ''), st.result.valid === false ? '裁判判定（录像无效）' : '裁判判定');
+    if (st.meta && st.meta.target) add(st.meta.target >= 50 ? '通关' : st.meta.target + ' 层', '目标');
+    if (S.frames.length) {
+      const last = S.frames[S.frames.length - 1];
+      add(clock((live ? Date.now() : last.t) - S.frames[0].t), '用时');
+      add(S.frames.length + (st.catchingUp ? ' / ' + st.total : ''), '命令');
+      add(String(last.routeLen), '录像步数');
+    }
+    if (st.usage && st.usage.total) {
+      const u = st.usage.total;
+      add(short(u.total_tokens), 'token（缓存命中 ' + Math.round((u.cached_input_tokens || 0) / Math.max(1, u.input_tokens) * 100) + '%）');
+      if (st.usage.window && st.usage.last) add(Math.round(st.usage.last.total_tokens / st.usage.window * 100) + '%', '上下文占用');
+    }
+    if (st.rate && st.rate.primary) add(st.rate.primary.used_percent + '%', Math.round(st.rate.primary.window_minutes / 1440) + ' 天配额已用');
+  }
+  const box = $('meters'), left = box.scrollLeft;
+  box.replaceChildren(...m);
+  box.scrollLeft = left;
+}
+function render(grew) {
+  renderHeader();
+  const f = S.frames[S.cur];
+  const seekEl = $('seek');
+  seekEl.max = Math.max(0, S.frames.length - 1); seekEl.value = Math.max(0, S.cur);
+  $('live').classList.toggle('on', S.follow);
+  $('play').textContent = S.playing ? '⏸' : '▶';
+  const key = S.id + ':' + S.cur;
+  if (S.shown !== key) { S.shown = key; renderRail(f); renderNow(); renderFeed(true); }
+  else if (grew) renderFeed(false);
+  renderCharts(); renderStrip();
+  $('read').textContent = f ? (S.cur + 1) + ' / ' + S.frames.length : '';
+}
+function seek(i, walk) {
+  if (!S.frames.length) return;
+  const to = Math.max(0, Math.min(S.frames.length - 1, i));
+  S.walk = !!walk && to === S.cur + 1;
+  if (!S.walk && G.drv) G.drv.hurry();
+  S.cur = to;
+  render();
+  direct();
+}
+function setPlaying(on) {
+  if (S.playing === on) return;
+  S.playing = on;
+  clearInterval(S.timer);
+  if (on) {
+    S.follow = false;
+    if (S.cur >= S.frames.length - 1) { S.cur = 0; S.walk = false; }
+    // Normally the game sets the pace: the next command starts when this one has been played.
+    // Without the game (it failed to load) fall back to a plain timer.
+    if (!G.ready) S.timer = setInterval(() => { if (S.cur >= S.frames.length - 1) setPlaying(false); else seek(S.cur + 1); }, 900 / playSpeed());
+  }
+  render();
+  direct();
+}
+function showTip(ev, rows) {
+  const tip = $('tip');
+  tip.replaceChildren(...rows.flatMap(([a, b], i) => [el('b', null, a), el('span', null, b ? '  ' + b : ''), ...(i < rows.length - 1 ? [document.createElement('br')] : [])]));
+  tip.style.display = 'block';
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.max(4, Math.min(window.innerWidth - r.width - 8, ev.clientX + 14)) + 'px';
+  tip.style.top = Math.max(8, ev.clientY - r.height - 12) + 'px';
+}
+function hideTip() { $('tip').style.display = 'none'; }
+
+// ------------------------------------------------------------ wiring
+$('sessions').onchange = (e) => pick(e.target.value);
+$('seek').oninput = (e) => { S.follow = false; setPlaying(false); seek(Number(e.target.value)); };
+$('first').onclick = () => { S.follow = false; setPlaying(false); seek(0); };
+$('prev').onclick = () => { S.follow = false; setPlaying(false); seek(S.cur - 1); };
+$('next').onclick = () => { S.follow = false; setPlaying(false); seek(S.cur + 1, true); };
+$('play').onclick = () => setPlaying(!S.playing);
+$('speed').onchange = () => { if (S.playing && !G.ready) { setPlaying(false); setPlaying(true); } };
+$('live').onclick = () => { setPlaying(false); S.follow = true; seek(S.frames.length - 1); };
+document.querySelectorAll('.tab').forEach((b) => b.onclick = () => {
+  S.filter = b.dataset.f; document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === b)); renderFeed(true);
+});
+document.querySelectorAll('.seg button').forEach((b) => b.onclick = () => { setView(b.dataset.v); renderNow(); });
+addEventListener('keydown', (ev) => {
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
+  if (ev.key === 'ArrowLeft') { ev.preventDefault(); $('prev').click(); }
+  else if (ev.key === 'ArrowRight') { ev.preventDefault(); $('next').click(); }
+  else if (ev.key === ' ') { ev.preventDefault(); setPlaying(!S.playing); }
+  else if (ev.key.toLowerCase() === 'l') $('live').click();
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) direct(); });
+new ResizeObserver(() => layout()).observe($('stage'));
+layout();
+render();
+bootGame();
+loadSessions().then(poll);
+setInterval(loadSessions, 10000);
+</script>
+</body>
+</html>

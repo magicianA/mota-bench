@@ -10,9 +10,13 @@ route from scratch in a fresh engine and reports what that replay achieved.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
+import shutil
 import time
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -343,9 +347,131 @@ def mota50(
 
 
 CLI_AGENTS = ("claude_code", "codex_cli", "gemini_cli", "opencode")
-SANDBOX_COMPOSE = Path(__file__).resolve().parent / "sandbox" / "compose.yaml"
+SANDBOX_DIR = Path(__file__).resolve().parent / "sandbox"
+SANDBOX_COMPOSE = SANDBOX_DIR / "compose.yaml"
+SANDBOX_COMPOSE_CODEX = SANDBOX_DIR / "compose.codex.yaml"
 # Built-in tools of Claude Code that would let it compute outside the model or reach the web.
 CLAUDE_CODE_NO_SHELL = ["Bash", "Write", "Edit", "NotebookEdit", "WebSearch", "WebFetch"]
+CODEX_HOME = "/home/player/.codex"
+HOST_CODEX_AUTH = Path.home() / ".codex" / "auth.json"
+
+NO_SHELL_RULE = (
+    "\n## Tools you may use\n"
+    "Play only through the `tower`, `read_notes` and `write_notes` tools. Do not run shell\n"
+    "commands, write files or scripts, or use the network. The reasoning and the arithmetic\n"
+    "must be your own.\n"
+)
+KEEP_GOING = (
+    "You have not reached the goal yet and the run is not over. Keep playing with the tower "
+    "tool. Read your notes first if you have lost track."
+)
+
+# Containers that were given this machine's Codex login, by session directory.
+_CODEX_LOGINS: dict[str, dict[str, str]] = {}
+
+
+async def _docker(*args: str) -> tuple[int, str]:
+    """Run the docker CLI directly, outside Inspect's transcript, so that nothing about the
+    login file can end up in an evaluation log."""
+    proc = await asyncio.create_subprocess_exec(
+        "docker", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+    )
+    out, _ = await proc.communicate()
+    return proc.returncode or 0, out.decode("utf-8", "replace")
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@solver
+def use_local_codex_login() -> Solver:
+    """Give the Codex CLI in the container the login this machine's Codex already has.
+
+    The file `~/.codex/auth.json` is copied into the container with `docker cp`. Its
+    contents are never read into this process, the transcript or a log.
+    """
+
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        from inspect_ai.util import sandbox
+
+        if not HOST_CODEX_AUTH.exists():
+            raise RuntimeError(f"no Codex login found at {HOST_CODEX_AUTH}; sign in to Codex on this machine first")
+        container = (await sandbox().connection()).container
+        if not container:
+            raise RuntimeError("the sandbox did not report a container name; codex_account needs the docker sandbox")
+        target = f"{CODEX_HOME}/auth.json"
+        steps = [
+            ("exec", container, "mkdir", "-p", CODEX_HOME),
+            ("cp", "-q", str(HOST_CODEX_AUTH), f"{container}:{target}"),
+            ("exec", "-u", "root", container, "chown", "player:player", target),
+            ("exec", "-u", "root", container, "chmod", "600", target),
+        ]
+        for step in steps:
+            code, out = await _docker(*step)
+            if code != 0:
+                raise RuntimeError(f"could not install the Codex login in the container ({step[0]}): {out.strip()[:300]}")
+        _CODEX_LOGINS[store().get(K_DIR)] = {"container": container, "sha": _sha256(HOST_CODEX_AUTH)}
+        return state
+
+    return solve
+
+
+async def _cleanup_codex(state: TaskState) -> None:
+    key = state.store.get(K_DIR)
+    info = _CODEX_LOGINS.pop(key, None) if key else None
+    if info is not None:
+        container, target = info["container"], f"{CODEX_HOME}/auth.json"
+        session = Path(key)
+        # Codex's own record of the session: every model turn, tool call and token count.
+        dest = session / "codex_sessions"
+        code, _ = await _docker("cp", "-q", f"{container}:{CODEX_HOME}/sessions", str(dest))
+        if code == 0:
+            (session / "codex_usage.json").write_text(json.dumps(_codex_usage(dest), indent=2))
+        # If Codex refreshed its tokens in the container, the copy on this machine is now
+        # stale and the desktop app would be signed out. Bring the refreshed file back.
+        code, out = await _docker("exec", container, "sha256sum", target)
+        now = out.split()[0] if code == 0 and out.split() else None
+        if now and now != info["sha"] and HOST_CODEX_AUTH.exists() and _sha256(HOST_CODEX_AUTH) == info["sha"]:
+            backup = HOST_CODEX_AUTH.with_name("auth.json.before-mota-bench")
+            shutil.copy2(HOST_CODEX_AUTH, backup)
+            backup.chmod(0o600)
+            await _docker("cp", "-q", f"{container}:{target}", str(HOST_CODEX_AUTH))
+            HOST_CODEX_AUTH.chmod(0o600)
+            (session / "codex_login_refreshed.txt").write_text(
+                "Codex refreshed its login inside the container. The refreshed file was copied back to "
+                f"{HOST_CODEX_AUTH}; the previous one is at {backup}.\n"
+            )
+        await _docker("exec", container, "rm", "-f", target)
+    await _cleanup(state)
+
+
+def _codex_usage(sessions_dir: Path) -> dict[str, Any]:
+    """Total token usage per Codex session file, read from its last token_count event."""
+    out: dict[str, Any] = {"sessions": [], "total_tokens": 0}
+    for f in sorted(sessions_dir.rglob("*.jsonl")):
+        last = None
+        shell_calls = 0
+        try:
+            for line in f.read_text(errors="replace").splitlines():
+                if '"token_count"' in line:
+                    try:
+                        info = (json.loads(line).get("payload") or {}).get("info") or {}
+                        last = info.get("total_token_usage") or last
+                    except json.JSONDecodeError:
+                        pass
+                if '"function_call"' in line and ('"shell' in line or '"exec_command"' in line or '"local_shell' in line):
+                    shell_calls += 1
+        except OSError:
+            continue
+        out["sessions"].append({"file": f.name, "usage": last, "shell_calls": shell_calls})
+        if last and isinstance(last.get("total_tokens"), int):
+            out["total_tokens"] += last["total_tokens"]
+    return out
+
+
+def _reached_goal(value: Any) -> float:
+    return 1.0 if isinstance(value, Mapping) and value.get("reached_target") else 0.0
 
 
 @task
@@ -356,68 +482,104 @@ def mota50_cli(
     token_limit: int | None = None,
     cost_limit: float | None = None,
     allow_shell: bool = False,
+    agent_model: str | None = None,
+    agent_version: str = "auto",
+    max_sessions: int = 30,
+    codex_account: bool = False,
+    codex_effort: str | None = None,
     seed: int = DEFAULT_SEED,
     runs_dir: str = "runs",
 ) -> Task:
     """The same game played by a command-line coding agent inside a container.
 
-    NOT YET RUN END TO END: it needs Docker, which the machine this was written on does
-    not have. The task object builds and its pieces are the ones `mota50` uses; treat the
-    first real run as a test.
-
-    The agent runs in an empty, network-less container. The game stays in this process and
-    reaches the agent as MCP tools that Inspect bridges into the container, so the engine
-    and the tower's data are never on the agent's filesystem.
+    The game stays in this process and reaches the agent as MCP tools that Inspect bridges
+    into the container, so the engine and the tower's data are never on the agent's
+    filesystem.
 
     Args:
         agent: One of claude_code, codex_cli, gemini_cli, opencode (from inspect_swe).
         target_floor: 50 means clear the tower; lower numbers make a pilot.
         time_limit: Wall-clock seconds for the whole run.
-        token_limit: Total tokens for the whole run.
-        cost_limit: Dollars for the whole run.
+        token_limit: Total tokens for the whole run (only counts model calls that go
+            through Inspect, so it does nothing with codex_account).
+        cost_limit: Dollars for the whole run (same caveat).
         allow_shell: Leave the agent its shell and file tools. Off by default so that the
-            arithmetic and the planning are the model's own. Only Claude Code can have them
-            switched off; the other agents always keep theirs.
+            arithmetic and the planning are the model's own. Claude Code has them switched
+            off; the other agents cannot, so they are told not to use them instead.
+        agent_model: The model id the agent itself is told it runs. Needed when the served
+            model has a name the agent does not know (a mock), and with codex_account,
+            where it is the model Codex asks its backend for.
+        agent_version: Version of the agent binary: auto, sandbox (use the one already in
+            the container image), latest, or a version number.
+        max_sessions: A command-line agent stops when it thinks it is done. Until the goal
+            is reached it is told to carry on, at most this many times.
+        codex_account: Codex only. Sign in with the Codex login of this machine
+            (~/.codex/auth.json, a ChatGPT account) instead of an API model. Model calls
+            then go from the container straight to Codex's backend and bypass Inspect, so
+            run with `--model none/none`; the container gets network access for this.
+        codex_effort: Codex only. Reasoning effort, e.g. low, medium, high.
         seed: Seed of the game's random generator.
         runs_dir: Where session directories are kept.
     """
     try:
         import inspect_swe
-        from inspect_ai.agent import BridgedToolsSpec
+        from inspect_ai.agent import AgentAttempts, BridgedToolsSpec
     except ImportError as ex:  # pragma: no cover
-        raise RuntimeError("mota50_cli needs the inspect_swe package: pip install inspect_swe") from ex
+        raise RuntimeError("mota50_cli needs the inspect_swe package: pip install -e '.[cli]'") from ex
     if agent not in CLI_AGENTS:
         raise ValueError(f"agent must be one of {CLI_AGENTS}")
+    if codex_account and agent != "codex_cli":
+        raise ValueError("codex_account only applies to agent=codex_cli")
 
     instructions = render_instructions(target_floor, None, _budget_lines(time_limit, token_limit, cost_limit, None))
-    instructions += (
-        "\nThe `tower`, `read_notes` and `write_notes` tools come from the MCP server named `tower`."
-    )
-    # Codex calls MCP tools from code it writes for some models; that needs the looser bridge mode.
+    instructions += "\nThe `tower`, `read_notes` and `write_notes` tools come from the MCP server named `tower`.\n"
+    if not allow_shell:
+        instructions += NO_SHELL_RULE
+    attempts = AgentAttempts(attempts=max(1, max_sessions), incorrect_message=KEEP_GOING, score_value=_reached_goal)
+    # Codex calls MCP tools from code it writes for some models, and with an account login
+    # its model calls do not pass through Inspect at all. Both need the looser bridge mode,
+    # in which a tool call does not have to match a model turn Inspect has seen.
     tools = BridgedToolsSpec(
         name="tower", tools=[tower(), read_notes(), write_notes()], require_proposal=agent != "codex_cli"
     )
+    setup: list[Solver] = [start_game(seed, target_floor, runs_dir)]
+    cleanup = _cleanup
+    compose = SANDBOX_COMPOSE
     if agent == "claude_code":
         solver = inspect_swe.claude_code(
-            system_prompt=instructions, bridged_tools=[tools],
-            disallowed_tools=None if allow_shell else CLAUDE_CODE_NO_SHELL,
+            system_prompt=instructions, bridged_tools=[tools], attempts=attempts, version=agent_version,
+            disallowed_tools=None if allow_shell else CLAUDE_CODE_NO_SHELL, model_config=agent_model,
         )
     elif agent == "codex_cli":
+        overrides: dict[str, str] = {}
+        if codex_effort:
+            overrides["model_reasoning_effort"] = codex_effort
+        if codex_account:
+            # inspect_swe points Codex at Inspect's model bridge. Selecting Codex's built-in
+            # provider instead makes it use its own login and its own backend.
+            overrides["model_provider"] = "openai"
+            setup.append(use_local_codex_login())
+            cleanup = _cleanup_codex
+            compose = SANDBOX_COMPOSE_CODEX
         solver = inspect_swe.codex_cli(
-            system_prompt=instructions, bridged_tools=[tools], web_search="disabled", network_access=False
+            system_prompt=instructions, bridged_tools=[tools], attempts=attempts,
+            web_search="disabled", network_access=False, model_config=agent_model,
+            version="sandbox" if codex_account else agent_version,
+            home_dir=CODEX_HOME if codex_account else None,
+            config_overrides=overrides or None,
         )
     elif agent == "gemini_cli":
-        solver = inspect_swe.gemini_cli(system_prompt=instructions, bridged_tools=[tools])
+        solver = inspect_swe.gemini_cli(system_prompt=instructions, bridged_tools=[tools], attempts=attempts, version=agent_version)
     else:
-        solver = inspect_swe.opencode(system_prompt=instructions, bridged_tools=[tools])
+        solver = inspect_swe.opencode(system_prompt=instructions, bridged_tools=[tools], attempts=attempts, version=agent_version)
 
     return Task(
         dataset=[Sample(id="tower50", input="Begin. Start by calling the tower tool with the command \"show\".")],
-        setup=start_game(seed, target_floor, runs_dir),
+        setup=setup,
         solver=solver,
-        cleanup=_cleanup,
+        cleanup=cleanup,
         scorer=tower_scorer(),
-        sandbox=("docker", str(SANDBOX_COMPOSE)),
+        sandbox=("docker", str(compose)),
         time_limit=time_limit,
         token_limit=token_limit,
         cost_limit=cost_limit,
@@ -425,6 +587,7 @@ def mota50_cli(
         metadata={
             "tower": "h5mota 51 (50层魔塔 Ver 3.0)", "condition": "pure edition, normal ending",
             "target_floor": target_floor, "agent": agent, "allow_shell": allow_shell,
+            "codex_account": codex_account,
         },
         version=1,
     )

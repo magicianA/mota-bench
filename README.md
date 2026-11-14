@@ -14,18 +14,22 @@
 - 交互命令 `tower`：走位、瞬移、用道具、楼层传送、回答选项，撤销和存读档不限次数。
 - 裁判：新开一个引擎进程，从头回放录像，报告最高楼层、是否通关、通关生命值、每层首次到达时的属性。
 - Inspect 任务 `mota50`：模型通过三个工具玩游戏，支持时间、token、费用上限，崩溃后可以从断点续跑。
+- 容器赛道 `mota50_cli`：Claude Code、Codex CLI 这类命令行 agent 在容器里玩，游戏工具由 Inspect 桥接进去。Codex 可以直接用本机已登录的账号。
+- 观战页：在浏览器里把原版游戏跑起来，按这一局的录像驱动，看到的就是游戏本来的画面。旁边是 agent 的实时输出，可以拖时间轴回放。
 
 验证到什么程度：
 
 - 塔的离线包里带着复刻组自己的存档，其中一个是打到第 41 层的真人游玩记录，1975 步。把它的录像从头回放，终态和存档逐项一致（属性、道具、标记、51 张地图）。
 - 在真实浏览器里跑原版游戏，回放同一条录像，规范化状态的哈希和无头引擎完全相同。
 - 找了一个没看过实现的模型只凭题面和命令行去玩，62 条命令打到第 6 层，没有遇到引擎错误。它指出的接口问题已经改掉。
+- 容器赛道用 Codex CLI 真跑过一局，目标第 11 层：gpt-6.1-sol、推理强度 high，13 分 17 秒到达，82 条命令，录像 694 步，310 万 token，裁判判定录像有效。这是目前唯一一局真实模型的数据。
+- 观战页里的原版游戏和裁判对过：这一局 82 条命令，逐条走和逐条读档两种方式，每一帧的楼层、属性、位置、录像长度都和服务端一致。
 
 还没做到的：
 
-- 没有用真实模型跑过 Inspect 任务。写代码的这台机器上没有任何模型的 API key，端到端测试用的是脚本化的假模型。第一次真跑请当作试点。
-- 命令行 agent 的容器赛道（`mota50_cli`）只验证到任务对象能构建，没跑过，因为这台机器没有 Docker。
-- 一局全塔要多少时间和钱，没有数据。
+- 走 API 的模型没有跑过，这台机器上没有 API key。`mota50` 的端到端测试用的是脚本化的假模型，容器赛道里 Claude Code 也只用假模型验证了管线。
+- 一局全塔要多少时间和钱，仍然没有数据。到第 11 层的那一局不能直接外推，后面的楼层要算的东西多得多。
+- Codex 是靠写小段脚本来调工具的，题面里不许写程序去搜的规则对它没有强制力，见 [RUNNING.md](RUNNING.md)。
 
 ## 快速开始
 
@@ -43,7 +47,7 @@ python3 scripts/fetch_tower.py
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[dev]"
 ```
 
-跑测试，两套加起来不到一分钟：
+跑测试，三套加起来不到一分钟：
 
 ```bash
 node --test engine/test/engine.test.js
@@ -51,6 +55,10 @@ node --test engine/test/engine.test.js
 
 ```bash
 .venv/bin/python -m pytest tests -q
+```
+
+```bash
+node --test viewer/test/viewer.test.js
 ```
 
 自己上手玩一下：
@@ -67,6 +75,12 @@ bin/tower "g5,11 u g6,10 u"
 
 ```bash
 .venv/bin/inspect eval mota_bench/mota50 --model anthropic/claude-sonnet-5-5 -T target_floor=11 -T time_limit=3600 -T token_limit=3000000
+```
+
+边跑边看，或者事后回放。起一个本地服务，浏览器打开 <http://localhost:8152>：
+
+```bash
+node viewer/server.js
 ```
 
 公司网络下 uv 和 Inspect 的下载可能因为证书被拦而失败，处理办法在 [RUNNING.md](RUNNING.md) 的网络一节。
@@ -127,7 +141,8 @@ route: 27 actions
 | 路径 | 内容 |
 |---|---|
 | `engine/` | 无头引擎、会话层、文字渲染、命令前端、裁判，移植笔记在 [engine/README.md](engine/README.md) |
-| `mota_bench/` | Inspect 任务、工具、评分器、题面 |
+| `mota_bench/` | Inspect 任务、工具、评分器、题面，容器赛道的镜像在 `mota_bench/sandbox/` |
+| `viewer/` | 观战页：本地服务、页面、驱动原版游戏的脚本 |
 | `bin/tower` | 命令行入口，会话默认存在 `runs/manual` |
 | `scripts/` | 下载官方塔，预置 Inspect 断点续跑要用的 restic |
 | `difftest/` | 和浏览器原版对拍的做法 |
