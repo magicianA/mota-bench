@@ -240,6 +240,18 @@ docker build -t mota-bench-codex:0.166.0-alpha.6 -f mota_bench/sandbox/Dockerfil
 
 Codex 调工具的方式和预想的不一样。它开着 code mode，模型不直接调 `tower`，而是每次写一小段 JavaScript，在脚本里调 `tools.mcp__tower__tower({command: ...})`。这一局 76 段脚本里有 6 段出现了循环或者一次调了多条命令，其余都是一段脚本一条命令。题面里不许写程序去搜的那条规则管不到这里。要严格执行，得让 Codex 不走脚本这条路，怎么关我还没查。
 
+### 接着跑一局中断的
+
+一局因为超时、断网或者报错停下以后，可以接着原来的对局目录跑：
+
+```bash
+caffeinate -is .venv/bin/inspect eval mota_bench/mota50_cli --model none/none -T agent=codex_cli -T codex_account=true -T agent_model=gpt-6.1-sol -T codex_effort=high -T target_floor=50 -T time_limit=21600 -T continue_from=runs/<对局目录>
+```
+
+`continue_from` 只支持 Codex 账号模式。游戏用原目录里的录像和存档，从停下的地方继续，最远进度照旧算数。`codex_sessions/` 会被拷回新容器，Codex 用 `resume` 接着同一段对话，它收到的第一句话是对局被中断过、进度都在、时间重新计。原来的 `result.json` 改名为 `result.before-<时间>.json`，`meta.json` 里多一项 `continued_utc`。
+
+时间上限从这次启动重新算。Inspect 计时用的时钟在 macOS 休眠时不走，机器睡多久，这一局就多拖多久。`caffeinate -is` 只在接着电源时拦得住休眠，用电池或者合上盖子照样会睡。
+
 ## 观战
 
 ```bash

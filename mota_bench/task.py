@@ -25,6 +25,7 @@ from inspect_ai import Task, task
 from inspect_ai.agent import AgentPrompt, AgentSubmit, react
 from inspect_ai.dataset import Sample
 from inspect_ai.model import (
+    ChatMessageAssistant,
     CompactionAuto,
     CompactionEdit,
     CompactionNative,
@@ -148,12 +149,14 @@ def write_notes() -> Tool:
 
 
 @solver
-def start_game(seed: int, target_floor: int, runs_dir: str) -> Solver:
+def start_game(seed: int, target_floor: int, runs_dir: str, continue_from: str | None = None) -> Solver:
     async def solve(state: TaskState, generate: Generate) -> TaskState:
         base = Path(runs_dir)
         if not base.is_absolute():
             base = REPO / base
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        if continue_from:
+            return await _continue_game(state, _session_path(continue_from, base), stamp, target_floor)
         session = base / f"{stamp}_{state.sample_id}_e{state.epoch}_{uuid.uuid4().hex[:8]}"
         st = store()
         st.set(K_DIR, str(session))
@@ -166,6 +169,82 @@ def start_game(seed: int, target_floor: int, runs_dir: str) -> Solver:
             "sample_id": state.sample_id, "epoch": state.epoch, "model": str(state.model),
             "seed": seed, "target_floor": target_floor, "started_utc": stamp,
         }, indent=2))
+        return state
+
+    return solve
+
+
+def _session_path(name: str, base: Path) -> Path:
+    path = Path(name).expanduser()
+    if not path.is_absolute():
+        path = (REPO / path) if (REPO / path).exists() else (base / path)
+    return path
+
+
+async def _continue_game(state: TaskState, session: Path, stamp: str, target_floor: int) -> TaskState:
+    """Pick up an earlier session where it stopped.
+
+    The game server resumes from the session directory by itself: the recording, the saves
+    and the furthest point reached are all there. The earlier result is set aside, because
+    the session is in progress again.
+    """
+    saved = session / "state.json"
+    if not saved.exists():
+        raise RuntimeError(f"cannot continue {session}: it has no state.json")
+    old = json.loads(saved.read_text())
+    st = store()
+    st.set(K_DIR, str(session))
+    st.set(K_SEED, old.get("seed"))
+    st.set(K_STARTED, time.time())
+    st.set(K_TARGET, target_floor)
+    result = session / "result.json"
+    if result.exists():
+        result.replace(session / f"result.before-{stamp}.json")
+    meta_file = session / "meta.json"
+    meta = json.loads(meta_file.read_text()) if meta_file.exists() else {}
+    meta["target_floor"] = target_floor
+    meta["continued_utc"] = list(meta.get("continued_utc") or []) + [stamp]
+    meta_file.write_text(json.dumps(meta, indent=2))
+    srv = await _server()
+    _track(await srv.info())
+    return state
+
+
+@solver
+def continue_codex_session(continue_from: str, runs_dir: str) -> Solver:
+    """Give Codex in the new container its own record of the earlier session, and make it resume.
+
+    Codex keeps a conversation as a file. With that file back in place, `codex exec resume`
+    carries on the same conversation, with whatever Codex remembered and summarised. The
+    Codex integration resumes when the conversation already has an assistant turn, so one
+    is recorded here to stand for everything that came before.
+    """
+
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        from inspect_ai.util import sandbox
+
+        base = Path(runs_dir)
+        session = _session_path(continue_from, base if base.is_absolute() else REPO / base)
+        saved = session / "codex_sessions"
+        if not saved.is_dir() or not any(saved.rglob("rollout-*.jsonl")):
+            raise RuntimeError(f"cannot continue {session}: it has no Codex session record (codex_sessions/)")
+        container = (await sandbox().connection()).container
+        if not container:
+            raise RuntimeError("the sandbox did not report a container name; continuing needs the docker sandbox")
+        target = f"{CODEX_HOME}/sessions"
+        steps = [
+            ("exec", container, "mkdir", "-p", target),
+            ("cp", "-q", f"{saved}/.", f"{container}:{target}"),
+            ("exec", "-u", "root", container, "chown", "-R", "player:player", CODEX_HOME),
+        ]
+        for step in steps:
+            code, out = await _docker(*step)
+            if code != 0:
+                raise RuntimeError(f"could not restore the Codex session in the container ({step[0]}): {out.strip()[:300]}")
+        last = state.messages.pop() if state.messages else None
+        state.messages.append(ChatMessageAssistant(content="(The earlier part of this session is in Codex's own record.)"))
+        if last is not None:
+            state.messages.append(last)
         return state
 
     return solve
@@ -361,6 +440,11 @@ NO_SHELL_RULE = (
     "commands, write files or scripts, or use the network. The reasoning and the arithmetic\n"
     "must be your own.\n"
 )
+CONTINUED = (
+    "The run was interrupted and has been started again. The game is exactly where you left it, "
+    "and your saves and notes are intact. The time budget counts from now. Call the tower tool "
+    "with \"show\" to see where you are, then keep playing."
+)
 KEEP_GOING = (
     "You have not reached the goal yet and the run is not over. Keep playing with the tower "
     "tool. Read your notes first if you have lost track."
@@ -489,6 +573,7 @@ def mota50_cli(
     codex_effort: str | None = None,
     seed: int = DEFAULT_SEED,
     runs_dir: str = "runs",
+    continue_from: str | None = None,
 ) -> Task:
     """The same game played by a command-line coding agent inside a container.
 
@@ -520,7 +605,12 @@ def mota50_cli(
         codex_effort: Codex only. Reasoning effort, e.g. low, medium, high.
         seed: Seed of the game's random generator.
         runs_dir: Where session directories are kept.
+        continue_from: A session directory of an earlier run that stopped (a path, or a name
+            under runs_dir). The game goes on from where it was, and with codex_account so
+            does Codex's own conversation. Limits count from now.
     """
+    if continue_from and not codex_account:
+        raise ValueError("continue_from needs codex_account=true: only Codex's conversation can be carried over")
     try:
         import inspect_swe
         from inspect_ai.agent import AgentAttempts, BridgedToolsSpec
@@ -542,7 +632,7 @@ def mota50_cli(
     tools = BridgedToolsSpec(
         name="tower", tools=[tower(), read_notes(), write_notes()], require_proposal=agent != "codex_cli"
     )
-    setup: list[Solver] = [start_game(seed, target_floor, runs_dir)]
+    setup: list[Solver] = [start_game(seed, target_floor, runs_dir, continue_from)]
     cleanup = _cleanup
     compose = SANDBOX_COMPOSE
     if agent == "claude_code":
@@ -559,6 +649,8 @@ def mota50_cli(
             # provider instead makes it use its own login and its own backend.
             overrides["model_provider"] = "openai"
             setup.append(use_local_codex_login())
+            if continue_from:
+                setup.append(continue_codex_session(continue_from, runs_dir))
             cleanup = _cleanup_codex
             compose = SANDBOX_COMPOSE_CODEX
         solver = inspect_swe.codex_cli(
@@ -574,7 +666,7 @@ def mota50_cli(
         solver = inspect_swe.opencode(system_prompt=instructions, bridged_tools=[tools], attempts=attempts, version=agent_version)
 
     return Task(
-        dataset=[Sample(id="tower50", input="Begin. Start by calling the tower tool with the command \"show\".")],
+        dataset=[Sample(id="tower50", input=CONTINUED if continue_from else "Begin. Start by calling the tower tool with the command \"show\".")],
         setup=setup,
         solver=solver,
         cleanup=cleanup,

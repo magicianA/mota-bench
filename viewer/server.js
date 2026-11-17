@@ -184,7 +184,9 @@ class Tracker {
     this.container = null;
     if (!res.ok) return null;
     const meta = readJson(path.join(this.dir, 'meta.json')) || {};
-    const m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/.exec(meta.started_utc || this.id);
+    // a session that was continued later runs in a newer container
+    const stamps = (meta.continued_utc || []).concat([]);
+    const m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/.exec(stamps[stamps.length - 1] || meta.started_utc || this.id);
     const started = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
     let best = null;
     for (const line of res.out.toString('utf8').split('\n')) {
@@ -213,7 +215,9 @@ class Tracker {
         fs.closeSync(fd);
         this._ingest(st, buf);
       }
-      return;
+      // A continued session has both: the copy from last time, and a container where the
+      // same record is growing again. Offsets are per file name, so reading goes on from there.
+      if (!(await this._findContainer())) return;
     }
     const c = await this._findContainer();
     if (!c) { this.source = null; return; }
