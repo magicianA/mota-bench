@@ -61,6 +61,13 @@ async function verify(towerDir, seed, route) {
     const index = s.core.status.route.length;
     error = { index, action: route[index], detail: 'the game was waiting for an answer here', death: null };
   }
+  if (error === null && !s.over && core.status.route.length < route.length) {
+    // The game went through the recording without objecting but did not take every action
+    // of it: somewhere an answer was given to a question the game never asked. A session
+    // can record that when it stood on a state the route does not lead to.
+    const index = core.status.route.length;
+    error = { index, action: route[index], detail: 'the recording has more actions than the game took', death: null };
+  }
   const won = !!(s.over && s.over.won);
   const ending = won ? s.over.ending : null;
   const hp = won ? s.over.hp : h.hp;

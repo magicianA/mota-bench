@@ -132,6 +132,19 @@ class Game {
     if (snap) this._writeAtomic('latest.json', JSON.stringify(snap));
   }
 
+  /** A command the game played without recording all of it. Rare, and worth keeping. */
+  _logFault(line, detail) {
+    if (!this.stateDir) return;
+    const h = this.core.status.hero;
+    try {
+      fs.appendFileSync(this._file('faults.jsonl'), JSON.stringify({
+        n: this.commands + 1, t: Date.now(), line, detail,
+        floor: this.core.status.floorId, routeLen: this.s.route.length,
+        hp: h.hp, atk: h.atk, def: h.def, money: h.money,
+      }) + '\n');
+    } catch (e) { /* a lost note must not end the game */ }
+  }
+
   _logCommand(line, result) {
     this.commands++;
     if (!this.stateDir) return;
@@ -188,6 +201,13 @@ class Game {
     if (/^\d+$/.test(arg)) return 'MT' + Number(arg);
     if (/^mt\d+$/i.test(arg)) return 'MT' + Number(arg.slice(2));
     return arg;
+  }
+
+  /** What `show` would print, without it counting as a command of the player's. */
+  peek() {
+    const out = this._show();
+    this._persist();
+    return out.text;
   }
 
   _show(arg) {
@@ -305,7 +325,13 @@ class Game {
       return { ok: false, text: lines.join('\n') };
     }
     if (r.inconsistent) {
-      throw new EngineError('the route the engine recorded differs from the actions played: ' + JSON.stringify(r.inconsistent));
+      // The game played the command but left an action out of the recording. The session has
+      // been put back where it was, so the game and its recording still agree; the command is
+      // refused and written down, because a case of this is worth looking at afterwards.
+      this._logFault(words.join(' '), r.inconsistent);
+      return { ok: false, text: 'the game did not write all of that command into the recording (' +
+        JSON.stringify(r.inconsistent) + '), so none of it was applied and nothing changed. ' +
+        'Try the same actions in smaller pieces, or take another way round.' };
     }
     const lines = this._narrate(r.events);
     // keep: narration needs the final position to tell whether the last step moved
@@ -388,7 +414,14 @@ class Game {
     }
     if (a.indexOf('item:') === 0) return 'cannot use that item here and now.' + tail;
     if (a.indexOf('fly:') === 0) return 'cannot fly there from here.' + tail;
-    if (a.indexOf('choices:') === 0) return 'that choice is not available.' + tail;
+    if (/^(choices:|input:|input2:)/.test(a)) {
+      // The common case: an answer written ahead of a question that never came.
+      if (failed.detail === 'nothing is waiting for a choice or an input right now') {
+        return 'nothing was waiting for an answer when "' + word + '" came round, so the game ignored it. ' +
+          'Let the actions before it run first and look at what the game asks.' + tail;
+      }
+      return 'that choice is not available.' + tail;
+    }
     return '"' + word + '" was refused by the game.' + tail;
   }
 

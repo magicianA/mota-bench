@@ -108,6 +108,10 @@ class TowerServer:
         msg = await self.request({"cmd": "exec", "line": line})
         return bool(msg.get("ok")), str(msg.get("text", "")), msg.get("info") or {}
 
+    async def peek(self) -> str:
+        """The current screen, without it counting as a command of the player's."""
+        return str((await self.request({"cmd": "peek"})).get("text", ""))
+
     async def info(self) -> dict[str, Any]:
         return (await self.request({"cmd": "info"})).get("info") or {}
 

@@ -10,6 +10,21 @@
 const crypto = require('crypto');
 const { boot } = require('./headless');
 
+/**
+ * Identifies this build of the engine: the sources that decide what a route leads to.
+ * Snapshots carry it (see Session.adopt).
+ */
+const ENGINE_BUILD = (() => {
+  const h = crypto.createHash('sha1');
+  for (const f of ['session.js', 'headless.js', 'view.js', 'game.js', 'canon.js']) {
+    try { h.update(require('fs').readFileSync(require('path').join(__dirname, f))); } catch (e) { h.update('missing:' + f); }
+  }
+  return h.digest('hex').slice(0, 12);
+})();
+
+// Actions that answer something the game asked.
+const ANSWER = /^(choices:|input:|input2:)/;
+
 /** Hash chain over a route: chain[i] identifies the first i actions. */
 function chainOf(route) {
   const out = new Array(route.length + 1);
@@ -395,6 +410,19 @@ class Session {
 
     const before = this._capture();
     let res = this._run(actions);
+    // An answer the game never asked for is swallowed: it is played but not written into the
+    // route. Only the first action of a command is checked up front, because what the ones
+    // after it meet is not known until they are played, so catch it here and name it.
+    if (!res.failed && res.inconsistent) {
+      const miss = res.inconsistent.expected - res.inconsistent.recorded;
+      const answers = [];
+      for (let i = 1; i < actions.length; i++) if (ANSWER.test(String(actions[i]))) answers.push(i);
+      if (answers.length && answers.length === miss) {
+        res.failed = { index: answers[0], action: String(actions[answers[0]]),
+          detail: 'nothing is waiting for a choice or an input right now', death: null, said: [] };
+        delete res.inconsistent;
+      }
+    }
     if (res.failed) {
       const good = res.failed.index;
       this._restore(before);
@@ -406,6 +434,12 @@ class Session {
       } else {
         res = { failed: res.failed, events: [] };
       }
+    } else if (res.inconsistent) {
+      // The game played the actions but did not write all of them into the route, so the
+      // recording would no longer describe where the hero stands. The route is the only
+      // account that counts, so put the session back and let the caller refuse the command.
+      this._restore(before);
+      res = { inconsistent: res.inconsistent, events: [] };
     }
     return this._result(actions, res);
   }
@@ -477,7 +511,7 @@ class Session {
   _result(actions, res) {
     res = res || { events: this.events };
     const out = {
-      ok: !res.failed,
+      ok: !res.failed && !res.inconsistent,
       applied: res.failed ? res.failed.index : actions.length - ((res.unplayed || []).length),
       events: res.events || [],
       pending: this.pending,
@@ -531,11 +565,15 @@ class Session {
   snapshot() {
     if (this.pending || this.over) return null;
     const route = this.route;
-    return { len: route.length, hash: chainOf(route)[route.length], data: JSON.stringify(this.core.saveData()) };
+    return { len: route.length, hash: chainOf(route)[route.length], build: ENGINE_BUILD, data: JSON.stringify(this.core.saveData()) };
   }
 
   /** Offer a snapshot from elsewhere (a named save, a file) as a rebuild starting point. */
   adopt(snap) {
+    // A snapshot is a shortcut to a state that the route alone determines. One written by
+    // another build of the engine may hold a state this build would not arrive at, so it is
+    // not taken on trust: the route is replayed instead.
+    if (snap && snap.build !== ENGINE_BUILD) return;
     if (!snap || this.snaps.some((s) => s.len === snap.len && s.hash === snap.hash)) return;
     this.snaps.push(snap);
     this.snaps.sort((a, b) => a.len - b.len);
@@ -616,4 +654,4 @@ function cleanText(s, speakerName) {
   return speaker ? speaker + ': ' + s : s;
 }
 
-module.exports = { Session, EngineError, cleanText, chainOf };
+module.exports = { ENGINE_BUILD, Session, EngineError, cleanText, chainOf };

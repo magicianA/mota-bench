@@ -162,6 +162,29 @@ test('feeding in pieces, undoing and reloading end in the same state as one cont
   if (got !== want) assert.fail('states differ:\n' + diff(JSON.parse(got), JSON.parse(want)).join('\n'));
 });
 
+test('looking at other floors after an undo changes nothing in the game', opts, async () => {
+  const g = await Game.open({ tower: TOWER, stateDir: null });
+  const { seed, route } = readSave(g.s, '51_save518');
+  // Stop short of the end, so that the undo starts from a snapshot. A floor loaded from a
+  // snapshot has no blocks yet, which is what the overlay tripped over.
+  g.s.goto(route.slice(0, route.length - 5));
+  assert.ok(g.s.feed(route.slice(route.length - 5)).ok);
+  g.exec('undo 1');
+  const core = g.s.core;
+  const ratio = core.status.thisMap.ratio;
+  const want = canonical(g.s);
+  let valued = 0;
+  for (let n = 1; n <= 40; n++) {
+    const r = g.exec('show ' + n);
+    if (/item values on this floor/.test(r.text)) valued++;
+    // The game's item overlay borrows the current floor's ratio; a floor of another zone
+    // used to leave its own there, and the hero's next gem or potion was worth less.
+    assert.strictEqual(core.status.thisMap.ratio, ratio, 'show ' + n + ' left its item ratio on the current floor');
+  }
+  assert.ok(valued > 10, 'item values are shown for floors loaded from a snapshot, got ' + valued);
+  assert.strictEqual(canonical(g.s), want);
+});
+
 test('a session resumes from disk in a new process and continues identically', opts, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mota-test-'));
   try {
@@ -179,6 +202,47 @@ test('a session resumes from disk in a new process and continues identically', o
     const out = b.exec('llll');
     assert.match(out.text, /arrived on MT2/);
     assert.strictEqual(canonical(b.s), before);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an answer to a question the game never asked is refused, with the actions before it applied', opts, async () => {
+  const g = await Game.open({ tower: TOWER, seed: 3 });
+  const before = g.s.route.length;
+  const out = g.exec('l pick:0');
+  assert.strictEqual(out.ok, false);
+  assert.match(out.text, /nothing was waiting for an answer/);
+  assert.strictEqual(g.s.route.length, before + 1);      // the step was played, the answer was not
+  assert.strictEqual(g.exec('r').ok, true);              // and the game carries on
+});
+
+test('a command the game plays without recording all of it is refused, undone and written down', opts, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mota-test-'));
+  try {
+    const g = await Game.open({ tower: TOWER, stateDir: dir, seed: 3 });
+    g.exec('g5,11 u g6,10 u g6,1 lll');
+    const before = canonical(g.s);
+    const routeBefore = g.s.route.slice();
+    // The game does play the actions, but one of them never reaches the route.
+    const real = g.s._run.bind(g.s);
+    let once = true;
+    g.s._run = (actions) => {
+      const r = real(actions);
+      if (once && !r.failed) { once = false; r.inconsistent = { expected: routeBefore.length + actions.length, recorded: routeBefore.length + actions.length - 1 }; }
+      return r;
+    };
+    const out = g.exec('lll');
+    g.s._run = real;
+    assert.strictEqual(out.ok, false);
+    assert.match(out.text, /did not write all of that command into the recording/);
+    assert.deepStrictEqual(g.s.route, routeBefore);
+    assert.strictEqual(canonical(g.s), before);
+    const faults = fs.readFileSync(path.join(dir, 'faults.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.strictEqual(faults.length, 1);
+    assert.strictEqual(faults[0].line, 'lll');
+    // and the game goes on from where it stood
+    assert.strictEqual(g.exec('lll').ok, true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

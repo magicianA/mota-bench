@@ -131,12 +131,26 @@ function visibleBlocks(core, floorId) {
     .slice().sort((a, b) => (a.y - b.y) || (a.x - b.x));
 }
 
-/** Item values exactly as the game's own overlay computes them (needs the manual). */
+/**
+ * Item values exactly as the game's own overlay computes them (needs the manual).
+ *
+ * The overlay points the current floor's item ratio at the floor being looked at, swaps
+ * in a copy of the hero and applies every item to it. When it finishes it puts the ratio
+ * back and leaves a fresh copy of the hero in place, which is what the game itself does
+ * on every status update, so that is left alone. When it stops half way it puts nothing
+ * back, and the hero then picks up items on his own floor at another floor's ratio.
+ */
 function itemValues(core, floorId) {
   const out = {};
   if (!core.plugin || typeof core.plugin.getItemDetail !== 'function') return out;
+  // After a load the other floors have no blocks until somebody asks for them, and the
+  // overlay does not ask: that is where it used to stop half way.
+  core.extractBlocks(floorId);
   const dmg = core.status.damage;
   const saved = dmg.data;
+  const here = core.status.thisMap;
+  const ratio = here ? here.ratio : undefined;
+  const hero = core.status.hero;
   dmg.data = [];
   try {
     core.plugin.getItemDetail(floorId);
@@ -146,7 +160,9 @@ function itemValues(core, floorId) {
       (out[x + ',' + y] = out[x + ',' + y] || []).push(stat + ' ' + (/^[+-]/.test(String(d.text)) ? '' : '+') + d.text);
     }
   } catch (e) {
-    /* display only */
+    // Display only, but undo what the overlay had got to.
+    if (here) here.ratio = ratio;
+    core.status.hero = hero;
   } finally {
     dmg.data = saved;
   }

@@ -52,6 +52,7 @@ async function main() {
       send({ id, ok: r.ok, text: r.text, info: game.info() });
       continue;
     }
+    if (req.cmd === 'peek') { send({ id, ok: true, text: game.peek() }); continue; }
     if (req.cmd === 'info') { send({ id, ok: true, info: game.info() }); continue; }
     if (req.cmd === 'mark') { send(Object.assign({ id }, game.mark(req.name, req.keep || 0))); continue; }
     if (req.cmd === 'rewind') { send(Object.assign({ id }, game.rewind(req.name), { info: game.info() })); continue; }
