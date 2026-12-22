@@ -113,6 +113,48 @@ button, select, input { font: inherit; color: inherit; }
 .tag { font: 10px var(--cjk); color: var(--x); }
 .empty { padding: 26px 16px; color: var(--ink3); font-family: var(--cjk); text-align: center; }
 
+/* ------------------------------------------------------------ world lines */
+.feedbar .seg { margin-right: 4px; }
+.wtools { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.wtools .stat { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--cjk); color: var(--ink2); }
+.wtools .tb { padding: 0 7px; min-width: 24px; line-height: 20px; font-size: 11px; }
+.world { color-scheme: dark; scrollbar-color: var(--rule2) transparent; position: relative; flex: 1; min-height: 0; overflow: auto; background: linear-gradient(180deg, #14110c, #100e0a); }
+.world svg { display: block; cursor: crosshair; }
+.world text { font: 10px var(--cjk); fill: var(--ink3); paint-order: stroke; stroke: #110f0b; stroke-width: 3px; stroke-linejoin: round; }
+.world .ax { stroke: var(--rule2); stroke-width: 1; }
+.world .axn { fill: var(--ink2); font: 10px var(--mono); }
+.world .axc { fill: var(--ink3); letter-spacing: 1px; }
+.world .l { fill: none; stroke-linecap: round; }
+.world .l.alive { stroke: var(--amber); stroke-width: 2.6; filter: drop-shadow(0 0 3px #f2a93b66); }
+.world .l.dead { stroke: #6a5b42; stroke-width: 1.6; }
+.world .l.ghost { stroke: #3f372a; stroke-width: 1.4; stroke-dasharray: 1 4; }
+.world .c { fill: none; stroke-linecap: round; }
+.world .c.alive { stroke: var(--amber); stroke-width: 1.6; }
+.world .c.dead { stroke: #5a4d38; stroke-width: 1.1; }
+.world .c.ghost { stroke: #3a3226; stroke-width: 1; stroke-dasharray: 1 4; }
+.world .d.alive { fill: #ffd9a0; } .world .d.dead { fill: #8a7a5c; } .world .d.ghost { fill: #4a4132; }
+.world .sv { fill: #110f0b; stroke: var(--verd); stroke-width: 1.4; }
+.world .sv.ghost { stroke: #3d5a52; }
+.world .svn { fill: var(--verd); font: 9.5px var(--mono), var(--cjk); }
+.world .svn.ghost { fill: #3d5a52; }
+.world .lb.alive { fill: #f4d8a8; } .world .lb.dead { fill: #9a8d76; } .world .lb.ghost { fill: #554b3b; }
+.world .lb.rw { fill: #cfc4f7; }
+.world .over { fill: var(--warn); font: 700 10px var(--mono); }
+.world .jump { fill: none; stroke: var(--x); stroke-width: 1.6; stroke-dasharray: 4 3; animation: wdash 1.2s linear infinite; }
+.world .jump.old { opacity: .45; animation: none; }
+.world .hl { fill: none; stroke: var(--x); stroke-width: 1.2; stroke-dasharray: 2 3; opacity: .8; }
+@keyframes wdash { to { stroke-dashoffset: -14; } }
+.world .here { fill: var(--amber); stroke: #110f0b; stroke-width: 1.5; }
+.world .halo { fill: none; stroke: var(--amber); stroke-width: 1.2; opacity: .6; animation: whalo 1.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes whalo { from { transform: scale(.6); opacity: .8; } to { transform: scale(2.1); opacity: 0; } }
+.world .hov { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+.wlegend { position: sticky; left: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 5px 12px; background: #110f0bee; border-top: 1px solid var(--rule); font: 10px var(--cjk); color: var(--ink3); }
+.wlegend span::before { content: ''; display: inline-block; vertical-align: 2px; margin-right: 5px; width: 16px; height: 0; border-top: 2px solid var(--amber); }
+.wlegend .g2::before { border-top-color: #6a5b42; }
+.wlegend .g3::before { border-top: 2px dotted #5a4f3d; }
+.wlegend .g4::before { border-top: 2px dashed var(--x); }
+.wlegend .g5::before { width: 6px; height: 6px; border: 1.4px solid var(--verd); transform: rotate(45deg); vertical-align: 0; margin-right: 7px; }
+
 /* ------------------------------------------------------------ deck */
 .deck { border-top: 1px solid var(--rule); padding: 7px 14px 10px; background: #0c0b09; min-width: 0; }
 .charts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 6px; }
@@ -129,13 +171,19 @@ button, select, input { font: inherit; color: inherit; }
 .strip span { position: absolute; top: 0; bottom: 0; font-size: 9px; line-height: 15px; padding-left: 3px; color: #1c1203; overflow: hidden; white-space: nowrap; border-left: 2px solid #0c0b09; }
 .strip .drop { border: 0; padding: 0; pointer-events: none; background: repeating-linear-gradient(135deg, #0c0b09cc 0 3px, #0c0b0955 3px 6px); }
 .strip u { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--x); pointer-events: none; }
-.legend { display: flex; gap: 14px; margin: -2px 0 6px; font: 10px var(--cjk); color: var(--ink3); }
+.deckbar { display: flex; align-items: center; gap: 12px; margin: -1px 0 6px; flex-wrap: wrap; }
+.deckbar .seg button { padding: 1px 9px; font-size: 10px; }
+.legend { display: flex; gap: 14px; font: 10px var(--cjk); color: var(--ink3); }
 .legend span::before { content: ''; display: inline-block; vertical-align: -1px; margin-right: 5px; }
 .legend .k1::before { width: 2px; height: 10px; background: var(--x); }
 .legend .k2::before { width: 14px; height: 9px; border-radius: 2px; background: repeating-linear-gradient(135deg, #6b5320 0 3px, #2a2317 3px 6px); }
 .chart .rw { fill: none; stroke: var(--x); stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
 .chip.rw { border-color: #5a4c94; color: #cfc4f7; }
+.whyline { color: #e9d9b8; font-size: 12px; line-height: 1.4; margin: 2px 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.it .why { margin: 3px 0 2px 0; padding: 3px 8px; border-left: 2px solid var(--amber); color: #e9d9b8; font-size: 12px; line-height: 1.45; white-space: pre-wrap; }
 .it.dropped { opacity: .62; }
+.it.later { opacity: .45; }
+.it.later:hover { opacity: .8; }
 .strip i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 0 1px #0c0b09; pointer-events: none; }
 .transport { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tb { background: var(--panel); border: 1px solid var(--rule2); border-radius: 4px; padding: 3px 7px; cursor: pointer; min-width: 30px; }
@@ -186,26 +234,46 @@ input[type=range] { flex: 1 1 60px; min-width: 60px; accent-color: var(--amber);
   </section>
   <section class="feed">
     <div class="feedbar">
-      <span class="ttl">实况</span>
+      <div class="seg" id="feedmode" role="group" aria-label="右侧面板">
+        <button data-m="feed" class="on" title="命令和模型输出，按时间滚动">实况</button>
+        <button data-m="world" title="把存档、读档和撤销画成分叉的世界线">世界线</button>
+      </div>
       <button class="tab on" data-f="all">全部</button>
       <button class="tab" data-f="frame">命令</button>
       <button class="tab" data-f="say">发言</button>
       <button class="tab" data-f="code">脚本</button>
+      <div class="wtools" id="wtools" hidden>
+        <span class="stat" id="wstat"></span>
+        <button class="tb" id="wout" title="缩小">−</button>
+        <button class="tb" id="win" title="放大">＋</button>
+        <button class="tb" id="wfind" title="回到当前位置">◎</button>
+      </div>
     </div>
     <div class="list" id="list"></div>
+    <div class="world" id="world" hidden>
+      <svg id="wsvg" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="wlegend"><span>当前所在的世界线</span><span class="g2">被放弃的世界线</span><span class="g3">还没播到</span><span class="g4">读档或撤销的跳转</span><span class="g5">存档</span></div>
+    </div>
   </section>
 </main>
 
 <footer class="deck">
   <div class="charts" id="charts"></div>
   <div class="strip" id="strip"></div>
-  <div class="legend" id="legend" hidden><span class="k1">读档或撤销</span><span class="k2">之后被放弃的探路，不在最终录像里</span></div>
+  <div class="deckbar" id="deckbar" hidden>
+    <div class="seg" id="chartmode" role="group" aria-label="曲线和楼层条画哪些命令">
+      <button data-c="time" class="on" title="所有命令按先后排，读档在曲线上是一次回落">全部命令</button>
+      <button data-c="line" title="只画当前位置所在的这条世界线，从开局一路到这条线的尽头">当前世界线</button>
+    </div>
+    <div class="legend"><span class="k1">读档或撤销</span><span class="k2" id="k2">到当前这一步为止已被放弃的探路</span></div>
+  </div>
   <div class="transport">
     <button class="tb" id="first" title="回到开局">⏮</button>
     <button class="tb" id="prev" title="上一条命令 (←)">◀</button>
     <button class="tb" id="play" title="播放 / 暂停 (空格)">▶</button>
     <button class="tb" id="next" title="下一条命令 (→)">▶▏</button>
     <select id="speed" title="回放速度"><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="16">16×</option><option value="64">64×</option></select>
+    <button class="tb" id="lineplay" title="只回放当前世界线：从开局到当前位置所在这条线的尽头，跳过读档和撤销丢掉的命令 (W)">只播世界线</button>
     <input type="range" id="seek" min="0" max="0" value="0" aria-label="时间轴">
     <span class="read" id="read"></span>
     <button class="tb livebtn" id="live" title="跟随最新进度 (L)">LIVE</button>
@@ -219,7 +287,7 @@ input[type=range] { flex: 1 1 60px; min-width: 60px; accent-color: var(--amber);
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const S = { id: null, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, filter: 'all', open: new Set(), outs: new Map(), timer: null, view: 'game', shown: null, rewinds: [] };
+const S = { mode: 'feed', charts: 'time', ser: [], pos: -1, id: null, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, filter: 'all', open: new Set(), outs: new Map(), timer: null, view: 'game', shown: null, rewinds: [], lineplay: false, lineEnd: null, lineSeq: null };
 // The original game in the iframe: the driver, what it shows right now, and its natural size.
 const G = { drv: null, ready: false, failed: null, at: null, running: false, saves: new Map(), box: null };
 let NAT = { wide: { w: 640, h: 422, steps: [1, 1.25, 1.5, 1.75, 2] }, tall: { w: 388, h: 630, steps: [1, 1.25, 1.5, 1.75, 2] } };
@@ -246,7 +314,8 @@ async function loadSessions() {
   if (sel.value && sel.value !== S.id) pick(sel.value);
 }
 function pick(id) {
-  Object.assign(S, { id, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, open: new Set(), outs: new Map(), shown: null, rewinds: [] });
+  Object.assign(S, { id, frames: [], events: [], status: null, cur: -1, follow: true, playing: false, walk: false, open: new Set(), outs: new Map(), shown: null, rewinds: [], lineEnd: null, lineSeq: null });
+  W.n = -1; W.hov = -1; W.at = null;
   clearInterval(S.timer);
   G.at = null;
   if (G.drv) G.drv.hurry();
@@ -263,10 +332,7 @@ function pick(id) {
 function markRewind(f) {
   if (f.d !== null || f.i === 0) return;
   const prev = S.frames[f.i - 1];
-  f.rewind = { word: String(f.line).trim().split(/\s+/)[0].toLowerCase(), back: prev.routeLen - f.routeLen, dropped: 0 };
-  for (let j = f.i - 1; j >= 0 && S.frames[j].routeLen > f.routeLen; j--) {
-    if (!S.frames[j].dropped) { S.frames[j].dropped = true; f.rewind.dropped++; }
-  }
+  f.rewind = { word: String(f.line).trim().split(/\s+/)[0].toLowerCase(), back: prev.routeLen - f.routeLen };
   S.rewinds.push(f.i);
 }
 function rewindLabel(f) {
@@ -392,8 +458,9 @@ async function direct() {
         if (!S.playing) break;
         await sleep(Math.max(40, 640 / playSpeed()));
         if (!S.playing || S.id !== id || S.cur !== cur) continue;
-        if (cur >= S.frames.length - 1) { setPlaying(false); break; }
-        S.cur = cur + 1; S.walk = true;
+        const nx = stepFrom(cur, 1);
+        if (nx == null) { setPlaying(false); break; }
+        S.cur = nx; S.walk = nx === cur + 1;
         render();
         continue;
       }
@@ -434,13 +501,17 @@ function layout() {
   const SW = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const SH = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   if (!(SW > 40 && SH > 40)) return;
-  const CAP = 54, GAP = 12, FEED_W = 320, FEED_H = 130; // caption under the game; the least the feed needs
+  // caption under the game; the least the panel next to it needs. The world lines run across,
+  // so they ask for more room, and when it makes no difference to the game they go underneath.
+  const world = S.mode === 'world';
+  const CAP = 54, GAP = 12, FEED_W = world ? 560 : 320, FEED_H = world ? Math.max(260, Math.round(SH * 0.4)) : 130;
   const opts = [
     { arr: 'side', tall: false, w: SW - FEED_W - GAP, h: SH - CAP },
     { arr: 'side', tall: true, w: SW - FEED_W - GAP, h: SH - CAP },
     { arr: 'stack', tall: false, w: SW, h: SH - CAP - FEED_H - GAP },
     { arr: 'stack', tall: true, w: SW, h: SH - CAP - FEED_H - GAP },
   ];
+  if (world) opts.push(opts.shift(), opts.shift());
   let best = null;
   for (const o of opts) {
     o.s = o.w > 80 && o.h > 80 ? scaleFor(o.w, o.h, o.tall) : 0;
@@ -486,16 +557,18 @@ function renderNow() {
   if (f.rewind) {
     // Going back is not a gain or a loss: say what it went back to instead of showing differences.
     l2.appendChild(el('span', 'chip rw', rewindLabel(f)));
-    if (f.rewind.dropped) l2.appendChild(el('span', 'chip', '放弃了之前 ' + f.rewind.dropped + ' 条命令'));
+    const lost = leftBehind(f);
+    if (lost) l2.appendChild(el('span', 'chip', '放弃了之前 ' + lost + ' 条命令'));
     l2.appendChild(el('span', 'chip', '回到 ' + f.floorN + ' 层 · 生命 ' + num(f.hp)));
-  } else if (f.dropped) l2.appendChild(el('span', 'chip rw', '这一步后来被放弃'));
+  } else if (goneLater(f)) l2.appendChild(el('span', 'chip rw', '这一步后来被放弃'));
   if (prev && prev.floor !== f.floor && !f.rewind) l2.appendChild(el('span', 'chip', prev.floorN + ' → ' + f.floorN + ' 层'));
   for (const [k, label] of [['hp', '生命'], ['atk', '攻击'], ['def', '防御'], ['gold', '金币']]) {
     const d = prev && !f.rewind ? f[k] - prev[k] : 0;
     if (d) l2.appendChild(el('span', 'chip ' + (d > 0 ? 'up' : 'down'), label + ' ' + (d > 0 ? '+' : '−') + num(Math.abs(d))));
   }
   if (!l2.children.length) l2.appendChild(el('span', 'muted cjk', f.kind === 'look' ? '只是查看，没有动' : f.kind === 'save' ? '存了一个档' : '属性没有变化'));
-  box.replaceChildren(l1, l2);
+  if (f.why) { const w = el('div', 'whyline cjk', '理由：' + f.why); w.title = f.why; box.replaceChildren(l1, w, l2); }
+  else box.replaceChildren(l1, l2);
   $('textview').textContent = f.view.screen || '';
 }
 function renderRail(f) {
@@ -532,17 +605,30 @@ function renderFeed(moved) {
   const list = $('list');
   if (!S.frames.length) { list.replaceChildren(el('div', 'empty', S.status && S.status.total ? '正在重放命令日志…' : '还没有命令。对局开始后这里会实时滚动。')); return; }
   const t0 = S.frames[0].t;
-  const all = itemsUpTo(S.cur).filter((it) => S.filter === 'all' || it.type === S.filter || (S.filter === 'say' && it.type === 'task'));
+  // Everything the session did, with the playhead somewhere in it: what comes after the
+  // playhead stays in the list, dimmed, so that going back does not hide the way forward.
+  const all = itemsUpTo(S.frames.length - 1).filter((it) => S.filter === 'all' || it.type === S.filter || (S.filter === 'say' && it.type === 'task'));
+  const edge = S.cur + 1 < S.frames.length ? S.frames[S.cur + 1].t : Infinity;
+  let at = -1;
+  for (let k = 0; k < all.length; k++) {
+    const it = all[k];
+    if (it.type === 'frame' ? it.f.i <= S.cur : it.t < edge) at = k;
+  }
+  const lo = Math.max(0, at - 200), hi = Math.min(all.length, at + 1 + 120);
   const nodes = [];
-  for (const it of all.slice(-240)) {
+  let curNode = null;
+  for (let k = lo; k < hi; k++) {
+    const it = all[k], first = nodes.length;
     if (it.type === 'frame') {
       const f = it.f, key = 'f' + f.i;
-      const d = el('div', 'it frame ' + f.kind + (f.ok ? '' : ' fail') + (f.i === S.cur ? ' cur' : '') + (S.open.has(key) ? ' open' : '') + (f.dropped ? ' dropped' : ''));
+      const d = el('div', 'it frame ' + f.kind + (f.ok ? '' : ' fail') + (f.i === S.cur ? ' cur' : '') + (S.open.has(key) ? ' open' : '') + (gone(f) ? ' dropped' : ''));
+      if (f.i === S.cur) curNode = d;
       const hd = el('div', 'hd'); hd.append(el('span', 'ix', '#' + (f.i + 1)), el('span', 'tm', clock(f.t - t0)), el('span', 'cmd', f.line));
       if (f.desync) hd.appendChild(el('span', 'tag', '重放不一致'));
       if (f.rewind) hd.appendChild(el('span', 'tag', rewindLabel(f)));
-      else if (f.dropped) hd.appendChild(el('span', 'tag', '后来被放弃'));
-      d.append(hd, el('pre', /^\s+0\s+1\s+2\s/m.test(f.text) ? 'grid' : null, f.text));
+      else if (gone(f)) hd.appendChild(el('span', 'tag', '已被放弃'));
+      if (f.why) d.append(hd, el('div', 'why', f.why), el('pre', /^\s+0\s+1\s+2\s/m.test(f.text) ? 'grid' : null, f.text));
+      else d.append(hd, el('pre', /^\s+0\s+1\s+2\s/m.test(f.text) ? 'grid' : null, f.text));
       d.onclick = () => {
         if (S.cur === f.i) { if (S.open.has(key)) S.open.delete(key); else S.open.add(key); renderFeed(false); return; }
         S.follow = false; setPlaying(false); seek(f.i);
@@ -567,16 +653,265 @@ function renderFeed(moved) {
       const d = el('div', 'it code'); const hd = el('div', 'hd'); hd.append(el('span', 'ix', '→'), el('span', 'tm', clock(it.t - t0)), el('span', 'cmd', 'harness 给它的话'));
       d.append(hd, el('pre', null, it.e.text)); d.onclick = () => d.classList.toggle('open'); nodes.push(d);
     }
+    if (k > at) for (let j = first; j < nodes.length; j++) nodes[j].classList.add('later');
   }
-  const stick = moved || list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  const atEnd = S.cur >= S.frames.length - 1;
+  const stick = atEnd && (moved || list.scrollHeight - list.scrollTop - list.clientHeight < 80);
   const top = list.scrollTop;
   list.replaceChildren(...nodes);
-  list.scrollTop = stick ? list.scrollHeight : top;
+  if (stick) { list.scrollTop = list.scrollHeight; return; }
+  list.scrollTop = top;
+  if (moved && curNode) {
+    // keep the playhead on screen, without moving the list when it already is
+    const a = curNode.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop, b = a + curNode.offsetHeight;
+    if (a < list.scrollTop || b > list.scrollTop + list.clientHeight) list.scrollTop = Math.max(0, a - list.clientHeight / 3);
+  }
+}
+
+// ------------------------------------------------------------ world lines
+/**
+ * The session as a tree. A command that only adds to the recording continues the line it is on.
+ * An undo, a load or a restart goes back to an earlier state and starts a new line there, so
+ * every line is one attempt, and the lines that were left behind stay on the picture.
+ * Across is progress in the game (length of the recording), down is the order the lines began.
+ */
+const W = { lanes: [], n: -1, zoom: 1, geo: null, at: null, hov: -1 };
+const WL = { row: 22, top: 44, padL: 16, padR: 150 };
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const textW = (t) => { let w = 0; for (const ch of String(t)) w += ch.charCodeAt(0) > 255 ? 10.4 : 6; return w; };
+function buildWorld() {
+  const F = S.frames;
+  W.lanes = [];
+  let lane = null;
+  for (const f of F) {
+    if (!lane || f.d === null) {
+      const src = lane && f.from != null && f.from >= 0 ? F[f.from] : null;
+      const words = String(f.line).trim().split(/\s+/);
+      lane = { id: W.lanes.length, first: f.i, last: f.i, parent: src ? src.lane : -1, fork: src ? src.i : -1,
+        x0: src ? src.routeLen : f.routeLen, x1: f.routeLen, word: lane ? words[0].toLowerCase() : '', arg: words[1] || '' };
+      W.lanes.push(lane);
+    }
+    f.lane = lane.id; lane.last = f.i;
+    if (f.routeLen > lane.x1) lane.x1 = f.routeLen;
+  }
+  W.n = F.length;
+}
+function laneLabel(L) {
+  if (L.word === 'load') return '读档 ' + L.arg;
+  if (L.word === 'undo') return '撤销 ' + (L.arg || 1) + ' 步';
+  if (L.word === 'restart' || L.word === 'reset') return '重新开始';
+  return L.word || '开局';
+}
+/** Per line, the last frame that leads to frame `cur`: the line the playhead is on, traced back to the start. */
+function worldPath(cur) {
+  const alive = new Map();
+  for (let i = Math.min(cur, S.frames.length - 1); i >= 0;) { const L = W.lanes[S.frames[i].lane]; alive.set(L.id, i); i = L.fork; }
+  return alive;
+}
+/**
+ * Which commands have been abandoned depends on where the playhead is: a command is gone when
+ * the line it is on does not lead to the command being shown. Recomputed on every render.
+ */
+function freshWorld() {
+  if (W.n !== S.frames.length) { buildWorld(); W.endPath = worldPath(S.frames.length - 1); }
+}
+function tracePaths() {
+  freshWorld();
+  W.path = worldPath(S.cur);
+  S.ser = chartSeries();
+  S.pos = S.charts === 'line' ? S.ser.indexOf(S.cur) : S.cur;
+}
+/**
+ * The commands the charts and the floor strip are drawn over. Either every command in the
+ * order it was given, where a load shows as a jump in the curve, or only the line the
+ * playhead is on: from the start of the game to the end of that line, with nothing abandoned.
+ */
+function chartSeries() {
+  const F = S.frames, out = [];
+  if (S.charts !== 'line') { for (let i = 0; i < F.length; i++) out.push(i); return out; }
+  if (!F.length) return out;
+  if (S.lineplay) return lineSeq();
+  const here = F[Math.max(0, Math.min(S.cur, F.length - 1))].lane;
+  for (const L of W.lanes) {
+    if (!W.path.has(L.id)) continue;
+    const last = L.id === here ? L.last : W.path.get(L.id);
+    for (let i = L.first; i <= last; i++) out.push(i);
+  }
+  return out;
+}
+/**
+ * Replaying one world line only. The line is pinned by the command it ends with: the end of
+ * the line the playhead was on when this was switched on, or the latest command of the
+ * session (lineEnd null), so that a game still being played keeps growing. The commands on
+ * it, from the start of the game, are what play, next and previous step through.
+ */
+function lineSeq() {
+  const F = S.frames, end = S.lineEnd == null ? F.length - 1 : Math.min(S.lineEnd, F.length - 1);
+  freshWorld();
+  const c = S.lineSeq;
+  if (c && c.n === F.length && c.end === end) return c.seq;
+  const path = worldPath(end), seq = [];
+  for (const L of W.lanes) if (path.has(L.id)) for (let i = L.first; i <= path.get(L.id); i++) seq.push(i);
+  S.lineSeq = { n: F.length, end, seq };
+  return seq;
+}
+/** Pin the line to the one frame i is on, unless i is on the pinned line already. */
+function pinLine(i) {
+  const F = S.frames;
+  if (!F[i]) return;
+  if (lineSeq().includes(i)) return;
+  const last = W.lanes[F[i].lane].last;
+  S.lineEnd = last === F.length - 1 ? null : last;
+}
+/** The command after (dir 1) or before (dir -1) frame i in what is being replayed, or null at the end. */
+function stepFrom(i, dir) {
+  if (!S.lineplay) { const j = i + dir; return j >= 0 && j < S.frames.length ? j : null; }
+  const seq = lineSeq(), k = seq.indexOf(i);
+  const j = k < 0 ? null : seq[k + dir];
+  return j == null ? null : j;
+}
+function setLinePlay(on) {
+  S.lineplay = !!on;
+  S.lineEnd = null; S.lineSeq = null;
+  if (S.lineplay && S.frames.length) { S.lineEnd = -1; S.lineSeq = { n: S.frames.length, end: -1, seq: [] }; pinLine(Math.max(0, S.cur)); }
+  $('lineplay').classList.toggle('on', S.lineplay);
+  try { localStorage.setItem('mota-viewer-lineplay', S.lineplay ? '1' : ''); } catch (e) { /* not essential */ }
+  render();
+}
+const onPath = (path, f) => path && path.get(f.lane) >= f.i;
+const gone = (f) => f.i <= S.cur && !onPath(W.path, f);
+const goneLater = (f) => !onPath(W.endPath, f);
+/** How many commands a jump left behind: those that led to the command before it and do not lead to it. */
+function leftBehind(f) {
+  if (f.i === 0) return 0;
+  const before = worldPath(f.i - 1), after = worldPath(f.i);
+  let n = 0;
+  for (const [id, last] of before) n += last - Math.max(W.lanes[id].first - 1, after.has(id) ? after.get(id) : -1);
+  return n;
+}
+function renderWorld(center) {
+  const box = $('world');
+  if (box.hidden) return;
+  const F = S.frames, svg = $('wsvg');
+  if (!F.length) { svg.setAttribute('width', 0); svg.setAttribute('height', 0); svg.innerHTML = ''; $('wstat').textContent = '还没有命令'; return; }
+  const cur = Math.max(0, S.cur), lanes = W.lanes;
+  let maxLen = 1; for (const L of lanes) if (L.x1 > maxLen) maxLen = L.x1;
+  const width = Math.max(300, Math.floor((box.clientWidth - 1) * W.zoom));
+  const X = (len) => WL.padL + len / maxLen * (width - WL.padL - WL.padR);
+  const Y = (id) => WL.top + id * WL.row + WL.row / 2;
+  const height = WL.top + lanes.length * WL.row + 8;
+  const alive = W.path || worldPath(cur);
+  const o = [];
+  const r1 = (v) => Math.round(v * 10) / 10;
+
+  // the top edge: where each floor was reached for the first time
+  o.push('<path class="ax" d="M' + WL.padL + ',' + (WL.top - 8.5) + 'H' + r1(X(maxLen)) + '"/>');
+  o.push('<text class="axc" x="' + WL.padL + '" y="12">首次到达的楼层 · 横向是录像步数</text>');
+  let best = 0, lastX = -99;
+  for (const f of F) {
+    const m = floorNum(f.maxFloor);
+    if (m <= best) continue;
+    best = m;
+    const x = X(f.routeLen);
+    o.push('<path class="ax" d="M' + r1(x) + ',' + (WL.top - 12) + 'v4"/>');
+    if (x - lastX >= 17 || m % 10 === 0) { o.push('<text class="axn" text-anchor="middle" x="' + r1(x) + '" y="' + (WL.top - 15) + '">' + m + '</text>'); lastX = x; }
+  }
+
+  const jumps = [];
+  for (const L of lanes) {
+    const y = Y(L.id), xs = X(L.x0), started = L.first <= cur, a = alive.get(L.id);
+    const cls = a != null ? 'alive' : started ? 'dead' : 'ghost';
+    const xe = Math.max(X(L.x1), xs + 6);
+    const xa = a != null ? X(F[a].routeLen) : xs;
+    const xseen = started ? Math.max(X(F[Math.min(L.last, cur)].routeLen), a != null ? xa : xs + 6) : xs;
+    L.xs = xs; L.xe = xe;
+    if (L.parent >= 0) o.push('<path class="c ' + cls + '" d="M' + r1(xs) + ',' + Y(L.parent) + 'V' + (y - 5) + 'q0,5 5,5"/>');
+    const from = L.parent >= 0 ? xs + 5 : xs;
+    if (a != null && xa > from) o.push('<path class="l alive" d="M' + r1(from) + ',' + y + 'H' + r1(xa) + '"/>');
+    const deadFrom = a != null ? Math.max(xa, from) : from;
+    if (started && xseen > deadFrom) o.push('<path class="l dead" d="M' + r1(deadFrom) + ',' + y + 'H' + r1(xseen) + '"/>');
+    const ghostFrom = started ? Math.max(xseen, deadFrom) : from;
+    if (xe > ghostFrom + 0.5) o.push('<path class="l ghost" d="M' + r1(ghostFrom) + ',' + y + 'H' + r1(xe) + '"/>');
+    const ended = L.last <= cur && !(a === L.last && L.last === cur);
+    if (ended && a !== L.last) o.push('<path class="c dead" d="M' + r1(xseen) + ',' + (y - 3.5) + 'v7"/>');
+    // one dot per command, where there is room
+    let dotX = -99, nameX = -99;
+    for (let i = L.first; i <= L.last; i++) {
+      const f = F[i], x = Math.max(X(f.routeLen), i === L.first && L.parent >= 0 ? xs + 5 : 0);
+      const c = a != null && i <= a ? 'alive' : i <= cur ? 'dead' : 'ghost';
+      if (f.kind === 'save' && f.ok) {
+        o.push('<path class="sv' + (i > cur ? ' ghost' : '') + '" d="M' + r1(x) + ',' + (y - 4.5) + 'l4.5,4.5l-4.5,4.5l-4.5,-4.5z"/>');
+        const name = String(f.line).trim().split(/\s+/)[1] || '';
+        if (name && x - nameX > 4) { o.push('<text class="svn' + (i > cur ? ' ghost' : '') + '" x="' + r1(x + 5) + '" y="' + (y - 5) + '">' + esc(name) + '</text>'); nameX = x + 5 + textW(name); }
+        dotX = x;
+      } else if (x - dotX >= 4.5) { o.push('<circle class="d ' + c + '" cx="' + r1(x) + '" cy="' + y + '" r="1.5"/>'); dotX = x; }
+      if (f.over && i <= cur) o.push('<text class="over" x="' + r1(x + 4) + '" y="' + (y + 3.5) + '">' + (f.over.won ? '通关' : '✕') + '</text>');
+    }
+    if (L.id > 0) {
+      const label = laneLabel(L), w = textW(label);
+      const left = xs - 8 - w > 2;
+      o.push('<text class="lb ' + cls + '" ' + (left ? 'text-anchor="end" x="' + r1(xs - 7) : 'x="' + r1(xe + 8)) + '" y="' + (y + 3.5) + '">' + esc(label) + '</text>');
+      jumps.push(L);
+    }
+  }
+
+  // the jump that brought the playhead to this line; the one under the pointer too
+  const arc = (L, cls) => {
+    const p = F[L.first - 1], x0 = Math.max(X(p.routeLen), W.lanes[p.lane].xs + 6), y0 = Y(p.lane), x1 = L.xs + 5, y1 = Y(L.id);
+    const bend = Math.min(70, 18 + Math.abs(x0 - x1) * 0.25);
+    return '<path class="' + cls + '" marker-end="url(#warrow)" d="M' + r1(x0) + ',' + y0 + 'C' + r1(x0 + bend) + ',' + r1(y0 + (y1 - y0) * 0.45) + ' ' + r1(x1 + bend) + ',' + r1(y1 - 12) + ' ' + r1(x1 + 3) + ',' + r1(y1 - 3) + '"/>';
+  };
+  o.push('<defs><marker id="warrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L8,4L0,8z" fill="#9a86d8"/></marker></defs>');
+  const curLane = lanes[F[cur].lane];
+  if (curLane.id > 0) o.push(arc(curLane, 'jump' + (curLane.first === cur ? '' : ' old')));
+  const hf = W.hov >= 0 ? F[W.hov] : null;
+  if (hf && lanes[hf.lane].id > 0 && lanes[hf.lane] !== curLane) o.push(arc(lanes[hf.lane], 'hl'));
+
+  const cx = Math.max(X(F[cur].routeLen), curLane.first === cur && curLane.parent >= 0 ? curLane.xs + 5 : 0), cy = Y(curLane.id);
+  o.push('<circle class="halo" cx="' + r1(cx) + '" cy="' + cy + '" r="5"/><circle class="here" cx="' + r1(cx) + '" cy="' + cy + '" r="4.5"/>');
+  if (hf && W.hov !== cur) o.push('<circle class="hov" cx="' + r1(Math.max(X(hf.routeLen), hf.i === lanes[hf.lane].first && lanes[hf.lane].parent >= 0 ? lanes[hf.lane].xs + 5 : 0)) + '" cy="' + Y(hf.lane) + '" r="4.5"/>');
+
+  svg.setAttribute('width', width); svg.setAttribute('height', height);
+  svg.innerHTML = o.join('');
+  W.geo = { X, Y, maxLen };
+  let loads = 0, undos = 0;
+  for (const L of lanes) { if (L.word === 'load') loads++; else if (L.word === 'undo') undos++; }
+  $('wstat').textContent = lanes.length + ' 条世界线 · 读档 ' + loads + ' 次 · 撤销 ' + undos + ' 次 · 现在在第 ' + (curLane.id + 1) + ' 条';
+  const key = S.id + ':' + cur + ':' + W.zoom;
+  if (center || W.at !== key) {
+    W.at = key;
+    if (center || cx < box.scrollLeft + 30 || cx > box.scrollLeft + box.clientWidth - 60) box.scrollLeft = cx - box.clientWidth * 0.55;
+    if (center || cy < box.scrollTop + WL.top + 10 || cy > box.scrollTop + box.clientHeight - 54) box.scrollTop = cy - box.clientHeight * 0.5;
+  }
+}
+/** The command drawn nearest to the pointer, or -1. */
+function worldHit(ev) {
+  if (!W.geo || !S.frames.length) return -1;
+  const r = $('wsvg').getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+  const id = Math.floor((y - WL.top) / WL.row);
+  const L = W.lanes[id];
+  if (!L || x < L.xs - 8 || x > L.xe + 10) return -1;
+  let hit = L.first, dist = Infinity;
+  for (let i = L.first; i <= L.last; i++) {
+    const d = Math.abs(W.geo.X(S.frames[i].routeLen) - x);
+    if (d <= dist) { dist = d; hit = i; }
+  }
+  return hit;
+}
+function setFeedMode(mode) {
+  S.mode = mode === 'world' ? 'world' : 'feed';
+  const world = S.mode === 'world';
+  $('list').hidden = world; $('world').hidden = !world; $('wtools').hidden = !world;
+  document.querySelectorAll('.feedbar .tab').forEach((b) => { b.hidden = world; });
+  document.querySelectorAll('#feedmode button').forEach((b) => b.classList.toggle('on', b.dataset.m === S.mode));
+  try { localStorage.setItem('mota-viewer-panel', S.mode); } catch (e) { /* not essential */ }
+  layout();
+  if (world) renderWorld(true); else renderFeed(true);
 }
 
 // ------------------------------------------------------------ charts and transport
 function renderCharts() {
-  const box = $('charts'), n = S.frames.length;
+  const box = $('charts');
   if (!box.children.length) {
     for (const [key, label] of CHARTS) {
       const w = el('div', 'chart'); w.dataset.key = key;
@@ -590,67 +925,71 @@ function renderCharts() {
       w.append(cap, svg);
       svg.addEventListener('pointermove', (ev) => hoverChart(w, ev));
       svg.addEventListener('pointerleave', () => { svg.querySelector('.xh').style.display = 'none'; hideTip(); });
-      svg.addEventListener('click', (ev) => { S.follow = false; setPlaying(false); seek(chartIndex(svg, ev)); });
+      svg.addEventListener('click', (ev) => { if (!S.ser.length) return; S.follow = false; setPlaying(false); seek(S.ser[chartIndex(svg, ev)]); });
       box.appendChild(w);
     }
   }
+  const ser = S.ser, n = ser.length, pos = Math.max(0, S.pos);
   for (const w of box.children) {
     const key = w.dataset.key, svg = w.querySelector('svg');
     if (!n) { svg.querySelector('.ln').setAttribute('d', ''); w.querySelector('.cap b').textContent = ''; continue; }
-    const vals = S.frames.map((f) => f[key]);
+    const vals = ser.map((i) => S.frames[i][key]);
     let max = key === 'floorN' ? 2 : 1;
     for (const v of vals) if (v > max) max = v;
     const min = key === 'floorN' ? 1 : 0;
-    const X = (i) => (n > 1 ? i / (n - 1) * 100 : 0), Y = (v) => 37 - (v - min) / (max - min || 1) * 33;
+    const X = (k) => (n > 1 ? k / (n - 1) * 100 : 0), Y = (v) => 37 - (v - min) / (max - min || 1) * 33;
     let d = 'M0,' + Y(vals[0]).toFixed(2);
-    for (let i = 1; i < n; i++) { if (vals[i] !== vals[i - 1] || i === n - 1) d += 'H' + X(i).toFixed(2) + 'V' + Y(vals[i]).toFixed(2); }
+    for (let k = 1; k < n; k++) { if (vals[k] !== vals[k - 1] || k === n - 1) d += 'H' + X(k).toFixed(2) + 'V' + Y(vals[k]).toFixed(2); }
     svg.querySelector('.ln').setAttribute('d', d);
-    svg.querySelector('.rw').setAttribute('d', S.rewinds.map((i) => 'M' + X(i).toFixed(2) + ',1V38').join(''));
+    let rw = '';
+    for (let k = 0; k < n; k++) if (S.frames[ser[k]].rewind) rw += 'M' + X(k).toFixed(2) + ',1V38';
+    svg.querySelector('.rw').setAttribute('d', rw);
     const g = svg.querySelector('.grid'); g.setAttribute('x1', 0); g.setAttribute('x2', 100); g.setAttribute('y1', 38.5); g.setAttribute('y2', 38.5);
-    const ph = svg.querySelector('.ph'); const x = X(Math.max(0, S.cur)); ph.setAttribute('x1', x); ph.setAttribute('x2', x); ph.setAttribute('y1', 1); ph.setAttribute('y2', 39);
-    w.querySelector('.cap b').textContent = S.cur >= 0 ? num(vals[S.cur]) : '';
+    const ph = svg.querySelector('.ph'); const x = X(pos); ph.setAttribute('x1', x); ph.setAttribute('x2', x); ph.setAttribute('y1', 1); ph.setAttribute('y2', 39);
+    w.querySelector('.cap b').textContent = S.cur >= 0 ? num(S.frames[S.cur][key]) : '';
     w.querySelector('.cap span').title = '最高 ' + num(max);
   }
 }
+/** Position in the series under the pointer. */
 function chartIndex(svg, ev) {
   const r = svg.getBoundingClientRect();
-  return Math.max(0, Math.min(S.frames.length - 1, Math.round((ev.clientX - r.left) / r.width * (S.frames.length - 1))));
+  return Math.max(0, Math.min(S.ser.length - 1, Math.round((ev.clientX - r.left) / r.width * (S.ser.length - 1))));
 }
 function hoverChart(w, ev) {
-  if (!S.frames.length) return;
-  const svg = w.querySelector('svg'), i = chartIndex(svg, ev), f = S.frames[i];
-  const xh = svg.querySelector('.xh'), x = S.frames.length > 1 ? i / (S.frames.length - 1) * 100 : 0;
+  if (!S.ser.length) return;
+  const svg = w.querySelector('svg'), k = chartIndex(svg, ev), i = S.ser[k], f = S.frames[i];
+  const xh = svg.querySelector('.xh'), x = S.ser.length > 1 ? k / (S.ser.length - 1) * 100 : 0;
   xh.style.display = ''; xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('y1', 1); xh.setAttribute('y2', 39);
   const label = CHARTS.find((c) => c[0] === w.dataset.key)[1];
-  showTip(ev, [[num(f[w.dataset.key]), label], ['#' + (i + 1) + ' · ' + f.floorN + ' 层', clock(f.t - S.frames[0].t)], [f.line.slice(0, 40), ''], ...(f.rewind ? [[rewindLabel(f), '']] : f.dropped ? [['后来被放弃', '']] : [])]);
+  showTip(ev, [[num(f[w.dataset.key]), label], ['#' + (i + 1) + ' · ' + f.floorN + ' 层', clock(f.t - S.frames[0].t)], [f.line.slice(0, 40), ''], ...(f.rewind ? [[rewindLabel(f), '']] : gone(f) ? [['已被放弃', '']] : goneLater(f) ? [['后来被放弃', '']] : [])]);
 }
 function renderStrip() {
-  const n = S.frames.length, strip = $('strip');
+  const ser = S.ser, n = ser.length, strip = $('strip'), F = S.frames;
+  $('deckbar').hidden = !S.rewinds.length;
   if (!n) { strip.replaceChildren(); return; }
   const segs = []; let start = 0;
-  for (let i = 1; i <= n; i++) {
-    if (i === n || S.frames[i].floorN !== S.frames[start].floorN) { segs.push([start, i, S.frames[start].floorN]); start = i; }
+  for (let k = 1; k <= n; k++) {
+    if (k === n || F[ser[k]].floorN !== F[ser[start]].floorN) { segs.push([start, k, F[ser[start]].floorN]); start = k; }
   }
   const nodes = segs.map(([a, b, fl]) => {
-    const s = el('span', null, (b - a) / n > 0.04 ? fl : '');
-    s.style.left = a / n * 100 + '%'; s.style.width = (b - a) / n * 100 + '%';
-    s.style.background = `hsl(${36 + (fl % 2) * 6} ${58 + (fl % 3) * 6}% ${30 + Math.min(fl, 50) * 0.7 + (fl % 2) * 7}%)`;
-    s.title = fl + ' 层：第 ' + (a + 1) + ' 到 ' + b + ' 条命令';
-    s.onclick = () => { S.follow = false; setPlaying(false); seek(a); };
-    return s;
+    const e = el('span', null, (b - a) / n > 0.04 ? fl : '');
+    e.style.left = a / n * 100 + '%'; e.style.width = (b - a) / n * 100 + '%';
+    e.style.background = `hsl(${36 + (fl % 2) * 6} ${58 + (fl % 3) * 6}% ${30 + Math.min(fl, 50) * 0.7 + (fl % 2) * 7}%)`;
+    e.title = fl + ' 层：第 ' + (ser[a] + 1) + ' 到 ' + (ser[b - 1] + 1) + ' 条命令';
+    e.onclick = () => { S.follow = false; setPlaying(false); seek(ser[a]); };
+    return e;
   });
   let from = -1;
-  for (let i = 0; i <= n; i++) {
-    const on = i < n && S.frames[i].dropped;
-    if (on && from < 0) from = i;
+  for (let k = 0; k <= n; k++) {
+    const on = k < n && gone(F[ser[k]]);
+    if (on && from < 0) from = k;
     if (!on && from >= 0) {
-      const s = el('span', 'drop'); s.style.left = from / n * 100 + '%'; s.style.width = (i - from) / n * 100 + '%';
-      nodes.push(s); from = -1;
+      const e = el('span', 'drop'); e.style.left = from / n * 100 + '%'; e.style.width = (k - from) / n * 100 + '%';
+      nodes.push(e); from = -1;
     }
   }
-  for (const i of S.rewinds) { const u = el('u'); u.style.left = (i + 0.5) / n * 100 + '%'; nodes.push(u); }
-  $('legend').hidden = !S.rewinds.length;
-  const head = el('i'); head.style.left = (Math.max(0, S.cur) + 0.5) / n * 100 + '%';
+  for (let k = 0; k < n; k++) if (F[ser[k]].rewind) { const u = el('u'); u.style.left = (k + 0.5) / n * 100 + '%'; nodes.push(u); }
+  const head = el('i'); head.style.left = (Math.max(0, S.pos) + 0.5) / n * 100 + '%';
   strip.replaceChildren(...nodes, head);
 }
 function renderHeader() {
@@ -682,6 +1021,7 @@ function renderHeader() {
   box.scrollLeft = left;
 }
 function render(grew) {
+  tracePaths();
   renderHeader();
   const f = S.frames[S.cur];
   const seekEl = $('seek');
@@ -691,12 +1031,14 @@ function render(grew) {
   const key = S.id + ':' + S.cur;
   if (S.shown !== key) { S.shown = key; renderRail(f); renderNow(); renderFeed(true); }
   else if (grew) renderFeed(false);
-  renderCharts(); renderStrip();
-  $('read').textContent = f ? (S.cur + 1) + ' / ' + S.frames.length : '';
+  renderCharts(); renderStrip(); renderWorld();
+  const seq = S.lineplay && f ? lineSeq() : null;
+  $('read').textContent = !f ? '' : seq ? '世界线 ' + (seq.indexOf(S.cur) + 1) + ' / ' + seq.length + ' · #' + (S.cur + 1) : (S.cur + 1) + ' / ' + S.frames.length;
 }
 function seek(i, walk) {
   if (!S.frames.length) return;
   const to = Math.max(0, Math.min(S.frames.length - 1, i));
+  if (S.lineplay) pinLine(to);
   S.walk = !!walk && to === S.cur + 1;
   if (!S.walk && G.drv) G.drv.hurry();
   S.cur = to;
@@ -709,10 +1051,10 @@ function setPlaying(on) {
   clearInterval(S.timer);
   if (on) {
     S.follow = false;
-    if (S.cur >= S.frames.length - 1) { S.cur = 0; S.walk = false; }
+    if (stepFrom(S.cur, 1) == null) { S.cur = 0; S.walk = false; }
     // Normally the game sets the pace: the next command starts when this one has been played.
     // Without the game (it failed to load) fall back to a plain timer.
-    if (!G.ready) S.timer = setInterval(() => { if (S.cur >= S.frames.length - 1) setPlaying(false); else seek(S.cur + 1); }, 900 / playSpeed());
+    if (!G.ready) S.timer = setInterval(() => { const nx = stepFrom(S.cur, 1); if (nx == null) setPlaying(false); else seek(nx); }, 900 / playSpeed());
   }
   render();
   direct();
@@ -731,21 +1073,49 @@ function hideTip() { $('tip').style.display = 'none'; }
 $('sessions').onchange = (e) => pick(e.target.value);
 $('seek').oninput = (e) => { S.follow = false; setPlaying(false); seek(Number(e.target.value)); };
 $('first').onclick = () => { S.follow = false; setPlaying(false); seek(0); };
-$('prev').onclick = () => { S.follow = false; setPlaying(false); seek(S.cur - 1); };
-$('next').onclick = () => { S.follow = false; setPlaying(false); seek(S.cur + 1, true); };
+$('prev').onclick = () => { S.follow = false; setPlaying(false); const p = stepFrom(S.cur, -1); if (p != null) seek(p); };
+$('next').onclick = () => { S.follow = false; setPlaying(false); const nx = stepFrom(S.cur, 1); if (nx != null) seek(nx, true); };
 $('play').onclick = () => setPlaying(!S.playing);
 $('speed').onchange = () => { if (S.playing && !G.ready) { setPlaying(false); setPlaying(true); } };
 $('live').onclick = () => { setPlaying(false); S.follow = true; seek(S.frames.length - 1); };
+$('lineplay').onclick = () => setLinePlay(!S.lineplay);
 document.querySelectorAll('.tab').forEach((b) => b.onclick = () => {
   S.filter = b.dataset.f; document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === b)); renderFeed(true);
 });
-document.querySelectorAll('.seg button').forEach((b) => b.onclick = () => { setView(b.dataset.v); renderNow(); });
+document.querySelectorAll('#caption .seg button').forEach((b) => b.onclick = () => { setView(b.dataset.v); renderNow(); });
+document.querySelectorAll('#feedmode button').forEach((b) => b.onclick = () => setFeedMode(b.dataset.m));
+function setChartMode(mode) {
+  S.charts = mode === 'line' ? 'line' : 'time';
+  document.querySelectorAll('#chartmode button').forEach((b) => b.classList.toggle('on', b.dataset.c === S.charts));
+  $('k2').hidden = S.charts === 'line';
+  try { localStorage.setItem('mota-viewer-charts', S.charts); } catch (e) { /* not essential */ }
+  render();
+}
+document.querySelectorAll('#chartmode button').forEach((b) => b.onclick = () => setChartMode(b.dataset.c));
+try { if (localStorage.getItem('mota-viewer-charts') === 'line') setChartMode('line'); } catch (e) { /* not essential */ }
+$('win').onclick = () => { W.zoom = Math.min(32, W.zoom * 2); renderWorld(true); };
+$('wout').onclick = () => { W.zoom = Math.max(1, W.zoom / 2); renderWorld(true); };
+$('wfind').onclick = () => renderWorld(true);
+$('wsvg').addEventListener('pointermove', (ev) => {
+  const i = worldHit(ev);
+  if (i !== W.hov) { W.hov = i; renderWorld(); }
+  if (i < 0) { hideTip(); return; }
+  const f = S.frames[i], L = W.lanes[f.lane];
+  showTip(ev, [['#' + (i + 1) + '  ' + f.line.slice(0, 44), ''], [f.floorN + ' 层', '生命 ' + num(f.hp) + ' · 攻 ' + f.atk + ' · 防 ' + f.def],
+    ['第 ' + (L.id + 1) + ' 条世界线', (L.id ? laneLabel(L) + '，' : '') + (L.last - L.first + 1) + ' 条命令，录像 ' + L.x0 + ' → ' + L.x1 + ' 步']]);
+});
+$('wsvg').addEventListener('pointerleave', () => { hideTip(); if (W.hov >= 0) { W.hov = -1; renderWorld(); } });
+$('wsvg').addEventListener('click', (ev) => { const i = worldHit(ev); if (i >= 0) { S.follow = false; setPlaying(false); seek(i); } });
+new ResizeObserver(() => renderWorld()).observe($('world'));
+try { if (localStorage.getItem('mota-viewer-panel') === 'world') setFeedMode('world'); } catch (e) { /* not essential */ }
+try { if (localStorage.getItem('mota-viewer-lineplay') === '1') setLinePlay(true); } catch (e) { /* not essential */ }
 addEventListener('keydown', (ev) => {
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
   if (ev.key === 'ArrowLeft') { ev.preventDefault(); $('prev').click(); }
   else if (ev.key === 'ArrowRight') { ev.preventDefault(); $('next').click(); }
   else if (ev.key === ' ') { ev.preventDefault(); setPlaying(!S.playing); }
   else if (ev.key.toLowerCase() === 'l') $('live').click();
+  else if (ev.key.toLowerCase() === 'w') $('lineplay').click();
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) direct(); });
 new ResizeObserver(() => layout()).observe($('stage'));

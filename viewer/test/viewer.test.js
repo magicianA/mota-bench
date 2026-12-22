@@ -26,6 +26,9 @@ const TOWER = path.join(ROOT, 'vendor', '51');
 const COMMANDS = [
   'show', 'l u r u u', 'u g6,1 llll', 'l', 'g1,10 d', 'g5,4 u u u l d d r r u u d l', 'rrruuuuuu', 'u', 'u', 'll ddd', 'd',
   'dd rrr uuuuuuuu', 'l u u r r d d l u g10,5 r u', 'g6,5 r g11,5 u', 'pick:0', 'show', 'undo 3',
+  // back to an earlier point, a save there, a step on, back again, and then the load of a save
+  // that lies further along the very line the hero is standing on
+  'save here', 'undo 2', 'load here',
 ];
 
 function freePort() {
@@ -95,6 +98,15 @@ test('every frame is the game\'s own save plus the actions played since', { time
   assert.deepStrictEqual(answered.d, ['choices:0']);
   assert.deepStrictEqual(answered.tail, []);
   assert.strictEqual(undone.d, null, 'undo does not extend the recording, the page has to jump');
+  // The page draws an undo or a load as a branch off the frame it went back to.
+  const saved = frames[17], back = frames[18], loaded = frames[19];
+  frames.forEach((f) => { if (f !== undone && f !== back && f !== loaded) assert.strictEqual(f.from, null, 'frame ' + f.i + ' continues its line'); });
+  assert.ok(loaded.routeLen > back.routeLen, 'the load goes forward along the same recording');
+  assert.strictEqual(loaded.d, null, 'a load plays nothing, however far forward it lands');
+  assert.strictEqual(loaded.from, saved.i, 'and it lands on the frame that made the save');
+  assert.ok(undone.from >= 0 && undone.from < undone.i, 'the undo names the frame it went back to');
+  assert.ok(frames[undone.from].routeLen <= undone.routeLen);
+  assert.ok(frames[undone.from + 1].routeLen > undone.routeLen, 'and no later frame is a closer start');
 
   // Load each save into a second engine and play the tail: that must be the frame.
   const s = await Session.open(TOWER);

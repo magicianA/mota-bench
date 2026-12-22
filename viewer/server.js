@@ -33,6 +33,7 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 
 const CODEX_SESSIONS = '/home/player/.codex/sessions';
+const CLAUDE_SESSIONS = '/home/player/.claude/projects';
 const MAX_TEXT = 12000;
 const REPLAY_BATCH = 80;      // commands replayed per update, so a long catch-up stays responsive
 const LIVE_WINDOW_MS = 120000;
@@ -66,6 +67,7 @@ class Tracker {
     this.dir = path.join(opt.runs, id);
     this.frames = [];
     this.saves = new Map();  // key -> deflated game save, one per idle state the session passed through
+    this.states = [];        // per frame: length of its recording and the hash that identifies it
     this.events = [];
     this.rollout = {};       // file name -> {offset, partial}
     this.usage = null;
@@ -137,6 +139,22 @@ class Tracker {
     return { key, len: snap.len };
   }
 
+  /** The reason the player gave with this command, when the run asked for reasons. */
+  _why(row) {
+    const file = path.join(this.dir, 'reasons.jsonl');
+    let size = -1;
+    try { size = fs.statSync(file).size; } catch (e) { return null; }
+    if (size !== this._whySize) {
+      this._whySize = size;
+      this._whys = new Map();
+      for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        try { const w = JSON.parse(line); this._whys.set(w.n + '|' + w.line, w.why); } catch (e) { /* a line still being written */ }
+      }
+    }
+    return this._whys.get(row.n + '|' + row.line) || null;
+  }
+
   _frame(i, row, r, before) {
     const g = this.game, core = g.core;
     const info = g.info();
@@ -150,11 +168,26 @@ class Tracker {
     const base = this._base(route);
     // What this command added to the recording, when it only added: the page then lets the
     // original game play exactly these actions instead of jumping to the result.
-    const grew = route.length >= before.length && before.every((a, k) => a === route[k]);
+    // A load or an undo never plays anything, even when it lands further along the same
+    // recording (loading a later save from an earlier point of the same line): it is a jump.
+    const grew = kind !== 'rewind' && route.length >= before.length && before.every((a, k) => a === route[k]);
+    // Where a command that went back in time went back to: the frame whose recording is the
+    // longest start of the new one. A load lands exactly on the frame that made the save; an
+    // undo can land in the middle of a command, and then this is the frame before it.
+    const chain = chainOf(route);
+    let from = null;
+    if (!grew) {
+      from = -1;
+      for (let j = 0; j < this.states.length; j++) {
+        const st = this.states[j];
+        if (st.len <= route.length && chain[st.len] === st.hash && (from < 0 || st.len >= this.states[from].len)) from = j;
+      }
+    }
+    this.states.push({ len: route.length, hash: chain[route.length] });
     let screen = view.renderView(v);
     if (g.s.pending) screen += '\n\n' + view.renderPending(g.s.pending).join('\n');
     return {
-      i, n: row.n, t: row.t, line: row.line, kind, ok: !!r.ok, text: clip(r.text),
+      i, n: row.n, t: row.t, line: row.line, why: this._why(row), kind, ok: !!r.ok, text: clip(r.text),
       floor: info.floor, maxFloor: info.max_floor, routeLen: info.route_len,
       hp: info.hp, atk: info.atk, def: info.def, gold: info.gold,
       waiting: info.waiting, over: info.over,
@@ -162,6 +195,7 @@ class Tracker {
       base: base ? base.key : null,
       tail: base ? route.slice(base.len) : route,
       d: grew ? route.slice(before.length) : null,
+      from,
       hero: { x: v.hero.x, y: v.hero.y, dir: v.hero.direction, keys: v.hero.keys, status: v.hero.status,
         items: v.hero.items.map((it) => ({ id: it.id, name: it.name, count: it.count })) },
       view: {
@@ -202,10 +236,10 @@ class Tracker {
   }
 
   async _rollout() {
-    const local = path.join(this.dir, 'codex_sessions');
-    if (fs.existsSync(local)) {
+    const locals = ['codex_sessions', 'claude_sessions'].map((d) => path.join(this.dir, d)).filter((d) => fs.existsSync(d));
+    if (locals.length) {
       this.source = 'files';
-      for (const f of walk(local).filter((p) => p.endsWith('.jsonl')).sort()) {
+      for (const f of locals.flatMap((d) => walk(d)).filter((p) => p.endsWith('.jsonl')).sort()) {
         const st = this.rollout[path.basename(f)] || (this.rollout[path.basename(f)] = { offset: 0, partial: '' });
         const size = fs.statSync(f).size;
         if (size <= st.offset) continue;
@@ -222,7 +256,7 @@ class Tracker {
     const c = await this._findContainer();
     if (!c) { this.source = null; return; }
     this.source = 'container';
-    const ls = await run('docker', ['exec', c, 'sh', '-c', `find ${CODEX_SESSIONS} -name 'rollout-*.jsonl' 2>/dev/null | sort`], 1 << 20);
+    const ls = await run('docker', ['exec', c, 'sh', '-c', `find ${CODEX_SESSIONS} -name 'rollout-*.jsonl' 2>/dev/null | sort; find ${CLAUDE_SESSIONS} -name '*.jsonl' 2>/dev/null | sort`], 1 << 20);
     if (!ls.ok) return;
     for (const f of ls.out.toString('utf8').split('\n').filter(Boolean)) {
       const st = this.rollout[path.basename(f)] || (this.rollout[path.basename(f)] = { offset: 0, partial: '' });
@@ -248,6 +282,7 @@ class Tracker {
 
   _event(row) {
     const t = Date.parse(row.timestamp) || Date.now();
+    if (row.message && (row.type === 'assistant' || row.type === 'user')) return this._claudeEvent(row, t);
     const p = row.payload || {};
     if (row.type === 'session_meta') { this.agent.cli = p.cli_version; this.agent.provider = p.model_provider; return; }
     if (row.type === 'turn_context') { this.agent.model = p.model; this.agent.effort = p.effort; return; }
@@ -281,6 +316,39 @@ class Tracker {
     }
   }
 
+  // Claude Code's transcript: one row per content block of a model turn, and one per tool result.
+  _claudeEvent(row, t) {
+    const m = row.message;
+    if (row.version) this.agent.cli = row.version;
+    const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content || []);
+    if (row.type === 'assistant') {
+      if (m.model) this.agent.model = m.model;
+      this.agent.provider = 'anthropic';
+      // every block of one turn repeats the turn's usage: count it once
+      if (m.usage && m.id !== this._claudeTurn) {
+        this._claudeTurn = m.id;
+        const u = m.usage;
+        const cached = u.cache_read_input_tokens || 0;
+        const input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + cached;
+        const last = { input_tokens: input, cached_input_tokens: cached, output_tokens: u.output_tokens || 0 };
+        last.total_tokens = last.input_tokens + last.output_tokens;
+        const total = (this.usage && this.usage.total) || { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, total_tokens: 0 };
+        for (const k of Object.keys(last)) total[k] += last[k];
+        this.usage = { total, last, t };
+      }
+      for (const b of blocks) {
+        if (b.type === 'text' && b.text) this._push({ kind: 'say', t, text: clip(b.text) });
+        else if (b.type === 'thinking' && b.thinking) this._push({ kind: 'think', t, text: clip(b.thinking) });
+        else if (b.type === 'tool_use') this._push({ kind: 'code', t, call: b.id, name: b.name, code: clip(JSON.stringify(b.input)) });
+      }
+      return;
+    }
+    for (const b of blocks) {
+      if (b.type === 'tool_result') this._push({ kind: 'out', t, call: b.tool_use_id, text: clip(joinContent(b.content)) });
+      else if (b.type === 'text' && b.text && !row.isMeta) this._push({ kind: 'user', t, text: clip(b.text) });
+    }
+  }
+
   // ---------------------------------------------------------------- summary
 
   status() {
@@ -288,7 +356,7 @@ class Tracker {
     const mtime = fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0;
     const result = readJson(path.join(this.dir, 'result.json'));
     const meta = readJson(path.join(this.dir, 'meta.json')) || {};
-    const live = !!this.container || (Date.now() - mtime < LIVE_WINDOW_MS && !fs.existsSync(path.join(this.dir, 'codex_sessions')));
+    const live = !!this.container || (Date.now() - mtime < LIVE_WINDOW_MS && !fs.existsSync(path.join(this.dir, 'codex_sessions')) && !fs.existsSync(path.join(this.dir, 'claude_sessions')));
     return {
       live, source: this.source || null, total: this.total, replayed: this.frames.length,
       catchingUp: this.frames.length < this.total, error: this.error,
