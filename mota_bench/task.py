@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import json
 import shutil
+import tempfile
 import time
 import uuid
 from collections.abc import Mapping
@@ -39,6 +40,7 @@ from inspect_ai.tool import Tool, tool
 from inspect_ai.util import CheckpointConfig, ResumeReport, TurnInterval, sample_limits, store
 
 # Absolute imports: Inspect can also load this file directly by path.
+from mota_bench import hints as hintlib
 from mota_bench.engine import REPO, TowerServer, verify_route
 from mota_bench.prompts import CONTINUE, render_instructions
 
@@ -54,6 +56,8 @@ K_SEED = "mota_seed"
 K_STARTED = "mota_started"
 K_TARGET = "mota_target_floor"
 K_NOTES = "mota_notes"
+NOTES_FILE = "notes.txt"
+REASONS_FILE = "reasons.jsonl"
 K_MARK = "mota_mark"
 K_MARK_N = "mota_mark_n"
 K_PROGRESS = "mota_progress"
@@ -100,6 +104,27 @@ def _track(info: dict[str, Any]) -> None:
         st.set(K_ARRIVALS, arrivals)
 
 
+async def _play(command: str, why: str | None = None) -> str:
+    srv = await _server()
+    if why is not None:
+        # Written before the command runs, under the number the command is about to get, so
+        # that whoever follows the command log never sees a command without its reason.
+        key = store().get(K_DIR)
+        if key:
+            n = int((await srv.info()).get("commands") or 0) + 1
+            with (Path(key) / REASONS_FILE).open("a") as fh:
+                fh.write(json.dumps({"n": n, "t": int(time.time() * 1000), "line": command, "why": why}, ensure_ascii=False) + "\n")
+    _ok, text, info = await srv.exec(command)
+    _track(info)
+    target = store().get(K_TARGET) or 50
+    over = info.get("over")
+    if over and over.get("won"):
+        text += "\n\nYou have cleared the tower. You can finish now."
+    elif target < 50 and (info.get("max_floor") or 0) >= target:
+        text += f"\n\nYou have reached floor {target}, which was the goal. You may finish now."
+    return text
+
+
 @tool
 def tower() -> Tool:
     async def execute(command: str) -> str:
@@ -109,18 +134,73 @@ def tower() -> Tool:
             command: One command line, for example "show", "uurr g3,4 l", "pick:1",
                 "undo 2", "save before-boss", "load before-boss", "show 3".
         """
-        srv = await _server()
-        _ok, text, info = await srv.exec(command)
-        _track(info)
-        target = store().get(K_TARGET) or 50
-        over = info.get("over")
-        if over and over.get("won"):
-            text += "\n\nYou have cleared the tower. You can finish now."
-        elif target < 50 and (info.get("max_floor") or 0) >= target:
-            text += f"\n\nYou have reached floor {target}, which was the goal. You may finish now."
-        return text
+        return await _play(command)
 
     return execute
+
+
+@tool(name="tower")
+def tower_explained() -> Tool:
+    async def execute(command: str, why: str) -> str:
+        """Play the game: look at the tower, act, undo, save and load.
+
+        Args:
+            command: One command line, for example "show", "uurr g3,4 l", "pick:1",
+                "undo 2", "save before-boss", "load before-boss", "show 3".
+            why: Why this command, now: what you expect it to achieve and what you chose it
+                over. One to three sentences. Required for every command, lookups included.
+        """
+        if not str(why or "").strip():
+            return "not run: say in `why` why you are giving this command"
+        return await _play(command, str(why).strip())
+
+    return execute
+
+
+async def _give_hint(model: str, guide: str, limit: int, question: str, asked_by: str) -> str:
+    """Ask the hint giver about the game as it stands and record the answer."""
+    key = store().get(K_DIR)
+    if not key:
+        return "no hint: the game has not started"
+    session = Path(key)
+    used = hintlib.count(session)
+    if limit and used >= limit:
+        return f"no hint: all {limit} hints of this run have been used"
+    srv = await _server()
+    info = await srv.info()
+    screen = await srv.peek()
+    progress = (
+        f"highest floor reached: {info.get('max_floor')}; now on {info.get('floor')}; "
+        f"commands so far: {info.get('commands')}; hints so far: {used}"
+    )
+    prompt = hintlib.build_prompt(guide, screen, store().get(K_NOTES) or "", hintlib.recent_commands(session), progress, question)
+    try:
+        answer = await hintlib.ask(model, prompt)
+    except Exception as ex:  # a hint is a convenience: never let it end the game
+        return f"no hint available right now ({str(ex)[:200]})"
+    n = hintlib.record(session, {
+        "asked_by": asked_by, "command": info.get("commands"), "floor": info.get("floor"),
+        "max_floor": info.get("max_floor"), "question": question, "hint": answer, "model": model,
+    })
+    left = f" ({limit - n} left)" if limit else ""
+    return f"Hint {n}{left}: {answer}"
+
+
+def ask_hint(model: str, guide: str, limit: int) -> Tool:
+    @tool(name="ask_hint")
+    def make() -> Tool:
+        async def execute(question: str) -> str:
+            """Ask an experienced player for a hint. Use it when you are stuck.
+
+            Args:
+                question: What you are stuck on, in a sentence or two: what you want to do
+                    and what stops you.
+            """
+            return await _give_hint(model, guide, limit, question, "player")
+
+        return execute
+
+    return make()
 
 
 @tool
@@ -143,6 +223,10 @@ def write_notes() -> Tool:
         if len(content) > NOTES_LIMIT:
             return f"not saved: notes are limited to {NOTES_LIMIT} characters and this is {len(content)}. Shorten them."
         store().set(K_NOTES, content)
+        # Also on disk, so that a continued game still has them.
+        key = store().get(K_DIR)
+        if key:
+            (Path(key) / NOTES_FILE).write_text(content)
         return f"notes saved ({len(content)} characters)"
 
     return execute
@@ -197,6 +281,9 @@ async def _continue_game(state: TaskState, session: Path, stamp: str, target_flo
     st.set(K_SEED, old.get("seed"))
     st.set(K_STARTED, time.time())
     st.set(K_TARGET, target_floor)
+    notes = session / NOTES_FILE
+    if notes.exists():
+        st.set(K_NOTES, notes.read_text())
     result = session / "result.json"
     if result.exists():
         result.replace(session / f"result.before-{stamp}.json")
@@ -306,6 +393,7 @@ def tower_scorer() -> Scorer:
         if srv is not None:
             await srv.close()  # the session's last route is on disk; nothing else is trusted
         result = await verify_route(Path(key) / "state.json")
+        result["hints_used"] = hintlib.count(Path(key))
         (Path(key) / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False))
         goal = int(state.store.get(K_TARGET) or 50)
         won = bool(result["won"])
@@ -333,7 +421,7 @@ def tower_scorer() -> Scorer:
             answer=headline,
             explanation=headline + f"; route of {result['route_len']} actions, replayed by the referee in {result['replay_ms']} ms"
             + ("" if result["valid"] else f"; the route contains an action the game refuses at index {result['error']['index']}"),
-            metadata={"session_dir": key, "referee": result, "timeline": timeline},
+            metadata={"session_dir": key, "referee": result, "timeline": timeline, "hints": hintlib.count(Path(key))},
         )
 
     return score
@@ -429,11 +517,34 @@ CLI_AGENTS = ("claude_code", "codex_cli", "gemini_cli", "opencode")
 SANDBOX_DIR = Path(__file__).resolve().parent / "sandbox"
 SANDBOX_COMPOSE = SANDBOX_DIR / "compose.yaml"
 SANDBOX_COMPOSE_CODEX = SANDBOX_DIR / "compose.codex.yaml"
+SANDBOX_COMPOSE_CLAUDE = SANDBOX_DIR / "compose.claude.yaml"
 # Built-in tools of Claude Code that would let it compute outside the model or reach the web.
 CLAUDE_CODE_NO_SHELL = ["Bash", "Write", "Edit", "NotebookEdit", "WebSearch", "WebFetch"]
+# With an account token in the container, the tools that read files go too.
+CLAUDE_CODE_NO_FILES = ["Read", "Glob", "Grep", "Task", "Agent"]
 CODEX_HOME = "/home/player/.codex"
+CLAUDE_HOME = "/home/player/.claude"
+CLAUDE_TOKEN_IN_SANDBOX = "/home/player/.claude-oauth-token"
+# A long-lived token made with `claude setup-token`, kept apart from the everyday login.
+HOST_CLAUDE_TOKEN = Path.home() / ".claude" / "mota-bench-token"
 HOST_CODEX_AUTH = Path.home() / ".codex" / "auth.json"
 
+EXPLAIN_RULE = (
+    "\n## Say why\n"
+    "Every call of `tower` takes a second argument, `why`. Put there, in one to three sentences,\n"
+    "why you are giving this command now: what you expect it to achieve, and what you weighed\n"
+    "it against when there was a choice (another route, another order, keeping a key or a\n"
+    "potion for later). For a lookup, say what you want to find out. People follow the game by\n"
+    "reading these, so write what actually decided it, not a description of the command.\n"
+)
+HINTS_RULE = (
+    "\n## Hints\n"
+    "A fourth tool, `ask_hint`, puts a question to an experienced player who knows this tower.\n"
+    "Use it when you are stuck: when you have tried what you can think of and made no progress,\n"
+    "or before you conclude that the game cannot be won from where you are. Say what you are\n"
+    "trying to do and what stops you. A hint tells you what you are missing, not which keys to\n"
+    "press. Every hint is recorded with your result.\n"
+)
 NO_SHELL_RULE = (
     "\n## Tools you may use\n"
     "Play only through the `tower`, `read_notes` and `write_notes` tools. Do not run shell\n"
@@ -452,6 +563,8 @@ KEEP_GOING = (
 
 # Containers that were given this machine's Codex login, by session directory.
 _CODEX_LOGINS: dict[str, dict[str, str]] = {}
+CLAUDE_RESUME_IN_SANDBOX = "/home/player/.claude-resume-session"
+_CLAUDE_LOGINS: dict[str, str] = {}
 
 
 async def _docker(*args: str) -> tuple[int, str]:
@@ -501,6 +614,92 @@ def use_local_codex_login() -> Solver:
     return solve
 
 
+@solver
+def use_local_claude_token() -> Solver:
+    """Give Claude Code in the container the token in `~/.claude/mota-bench-token`.
+
+    The file is copied with `docker cp`. Its contents are never read into this process,
+    the transcript or a log.
+    """
+
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        from inspect_ai.util import sandbox
+
+        if not HOST_CLAUDE_TOKEN.exists():
+            raise RuntimeError(
+                f"no token at {HOST_CLAUDE_TOKEN}; make one with `claude setup-token` and save it there"
+            )
+        container = (await sandbox().connection()).container
+        if not container:
+            raise RuntimeError("the sandbox did not report a container name; claude_account needs the docker sandbox")
+        steps = [
+            ("cp", "-q", str(HOST_CLAUDE_TOKEN), f"{container}:{CLAUDE_TOKEN_IN_SANDBOX}"),
+            ("exec", "-u", "root", container, "chown", "player:player", CLAUDE_TOKEN_IN_SANDBOX),
+            ("exec", "-u", "root", container, "chmod", "600", CLAUDE_TOKEN_IN_SANDBOX),
+        ]
+        for step in steps:
+            code, out = await _docker(*step)
+            if code != 0:
+                raise RuntimeError(f"could not install the Claude token in the container ({step[0]}): {out.strip()[:300]}")
+        _CLAUDE_LOGINS[store().get(K_DIR)] = container
+        return state
+
+    return solve
+
+
+@solver
+def continue_claude_session(continue_from: str, runs_dir: str) -> Solver:
+    """Give Claude Code in the new container its record of the earlier session, and make it resume.
+
+    Claude Code keeps a conversation as a file named after its session id. inspect_swe
+    always starts a session under an id of its own, so the id to resume is left in a file
+    that the `claude` wrapper of the account image reads (see sandbox/claude-account.sh).
+    """
+
+    async def solve(state: TaskState, generate: Generate) -> TaskState:
+        from inspect_ai.util import sandbox
+
+        base = Path(runs_dir)
+        session = _session_path(continue_from, base if base.is_absolute() else REPO / base)
+        saved = session / "claude_sessions"
+        # Sub-agents are switched off, so every file here is a main conversation.
+        records = sorted(saved.glob("*/*.jsonl"), key=lambda p: p.stat().st_mtime) if saved.is_dir() else []
+        if not records:
+            raise RuntimeError(f"cannot continue {session}: it has no Claude Code session record (claude_sessions/)")
+        container = (await sandbox().connection()).container
+        if not container:
+            raise RuntimeError("the sandbox did not report a container name; continuing needs the docker sandbox")
+        target = f"{CLAUDE_HOME}/projects"
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "resume"
+            marker.write_text(records[-1].stem + "\n")
+            steps = [
+                ("exec", container, "mkdir", "-p", target),
+                ("cp", "-q", f"{saved}/.", f"{container}:{target}"),
+                ("cp", "-q", str(marker), f"{container}:{CLAUDE_RESUME_IN_SANDBOX}"),
+                ("exec", "-u", "root", container, "chown", "-R", "player:player", CLAUDE_HOME, CLAUDE_RESUME_IN_SANDBOX),
+            ]
+            for step in steps:
+                code, out = await _docker(*step)
+                if code != 0:
+                    raise RuntimeError(f"could not restore the Claude Code session in the container ({step[0]}): {out.strip()[:300]}")
+        return state
+
+    return solve
+
+
+async def _cleanup_claude(state: TaskState) -> None:
+    key = state.store.get(K_DIR)
+    container = _CLAUDE_LOGINS.pop(key, None) if key else None
+    if container is not None:
+        await _docker("exec", container, "rm", "-f", CLAUDE_TOKEN_IN_SANDBOX)
+        # Claude Code's own record of the session: every model turn and tool call.
+        dest = Path(key) / "claude_sessions"
+        dest.mkdir(exist_ok=True)
+        await _docker("cp", "-q", f"{container}:{CLAUDE_HOME}/projects/.", str(dest))
+    await _cleanup(state)
+
+
 async def _cleanup_codex(state: TaskState) -> None:
     key = state.store.get(K_DIR)
     info = _CODEX_LOGINS.pop(key, None) if key else None
@@ -509,7 +708,8 @@ async def _cleanup_codex(state: TaskState) -> None:
         session = Path(key)
         # Codex's own record of the session: every model turn, tool call and token count.
         dest = session / "codex_sessions"
-        code, _ = await _docker("cp", "-q", f"{container}:{CODEX_HOME}/sessions", str(dest))
+        dest.mkdir(exist_ok=True)
+        code, _ = await _docker("cp", "-q", f"{container}:{CODEX_HOME}/sessions/.", str(dest))
         if code == 0:
             (session / "codex_usage.json").write_text(json.dumps(_codex_usage(dest), indent=2))
         # If Codex refreshed its tokens in the container, the copy on this machine is now
@@ -571,9 +771,16 @@ def mota50_cli(
     max_sessions: int = 30,
     codex_account: bool = False,
     codex_effort: str | None = None,
+    claude_account: bool = False,
     seed: int = DEFAULT_SEED,
     runs_dir: str = "runs",
     continue_from: str | None = None,
+    continue_message: str | None = None,
+    explain: bool = False,
+    hints: bool = False,
+    hint_model: str | None = None,
+    hint_guide: str | None = None,
+    hint_limit: int = 0,
 ) -> Task:
     """The same game played by a command-line coding agent inside a container.
 
@@ -603,14 +810,36 @@ def mota50_cli(
             then go from the container straight to Codex's backend and bypass Inspect, so
             run with `--model none/none`; the container gets network access for this.
         codex_effort: Codex only. Reasoning effort, e.g. low, medium, high.
+        claude_account: Claude Code only. Sign in with the long-lived token in
+            ~/.claude/mota-bench-token (made with `claude setup-token`) instead of an API
+            model. As with codex_account, model calls bypass Inspect: run with
+            `--model none/none` and name the model in agent_model.
         seed: Seed of the game's random generator.
         runs_dir: Where session directories are kept.
         continue_from: A session directory of an earlier run that stopped (a path, or a name
             under runs_dir). The game goes on from where it was, and with codex_account so
-            does Codex's own conversation. Limits count from now.
+            does the agent's own conversation. Limits count from now.
+        explain: Make the player say why with every command: the `tower` tool then takes a
+            second, required argument `why`. The reasons are kept in reasons.jsonl in the
+            session directory and shown next to the commands in the viewer.
+        hints: Give the player an `ask_hint` tool, and send a hint along when the player stops
+            without having reached the goal. Hints come from another model that reads a
+            walkthrough (see mota_bench/hints.py). They are counted in the result.
+        hint_model: Who gives the hints: `claude_account:<model>` (Claude Code signed in with
+            the token file of claude_account), or a model name for Inspect. Default: the
+            former with claude-opus-5-5 when the token file exists.
+        hint_guide: The walkthrough: a file, or a directory whose 51*.md files are all read.
+            Default vendor/guide/ (engine/guide.js makes 51.md from a recorded game).
+        hint_limit: The most hints a run may get. 0 is no limit.
+        continue_message: Text added to the message a continued game starts with, or the path
+            of a file that holds it.
     """
-    if continue_from and not codex_account:
-        raise ValueError("continue_from needs codex_account=true: only Codex's conversation can be carried over")
+    if continue_message:
+        # `-T` reads its value as YAML and splits on commas, so a sentence is safer in a file.
+        as_file = Path(str(continue_message)).expanduser()
+        continue_message = as_file.read_text().strip() if as_file.is_file() else str(continue_message)
+    if continue_from and not (codex_account or claude_account):
+        raise ValueError("continue_from needs codex_account=true or claude_account=true: only their conversations can be carried over")
     try:
         import inspect_swe
         from inspect_ai.agent import AgentAttempts, BridgedToolsSpec
@@ -620,25 +849,56 @@ def mota50_cli(
         raise ValueError(f"agent must be one of {CLI_AGENTS}")
     if codex_account and agent != "codex_cli":
         raise ValueError("codex_account only applies to agent=codex_cli")
+    if claude_account and agent != "claude_code":
+        raise ValueError("claude_account only applies to agent=claude_code")
+    account = codex_account or claude_account
 
     instructions = render_instructions(target_floor, None, _budget_lines(time_limit, token_limit, cost_limit, None))
     instructions += "\nThe `tower`, `read_notes` and `write_notes` tools come from the MCP server named `tower`.\n"
     if not allow_shell:
         instructions += NO_SHELL_RULE
-    attempts = AgentAttempts(attempts=max(1, max_sessions), incorrect_message=KEEP_GOING, score_value=_reached_goal)
+    keep_going: Any = KEEP_GOING
+    play_tools = [tower_explained() if explain else tower(), read_notes(), write_notes()]
+    if explain:
+        instructions += EXPLAIN_RULE
+    if hints:
+        hint_model = hint_model or hintlib.default_model()
+        if not hint_model:
+            raise ValueError("hints=true needs hint_model (no Claude token file was found to default to)")
+        guide = hintlib.load_guide(hint_guide)
+        play_tools.append(ask_hint(hint_model, guide, hint_limit))
+        instructions += HINTS_RULE
+
+        async def keep_going(state: Any, scores: Any) -> str:
+            said = getattr(getattr(state, "output", None), "completion", "") or ""
+            question = "I stopped playing without having reached the goal." + (f" What I said: {said[:1500]}" if said else "")
+            return KEEP_GOING + "\n\n" + await _give_hint(hint_model, guide, hint_limit, question, "harness")
+
+    attempts = AgentAttempts(attempts=max(1, max_sessions), incorrect_message=keep_going, score_value=_reached_goal)
     # Codex calls MCP tools from code it writes for some models, and with an account login
     # its model calls do not pass through Inspect at all. Both need the looser bridge mode,
     # in which a tool call does not have to match a model turn Inspect has seen.
     tools = BridgedToolsSpec(
-        name="tower", tools=[tower(), read_notes(), write_notes()], require_proposal=agent != "codex_cli"
+        name="tower", tools=play_tools, require_proposal=agent != "codex_cli" and not account
     )
     setup: list[Solver] = [start_game(seed, target_floor, runs_dir, continue_from)]
     cleanup = _cleanup
     compose = SANDBOX_COMPOSE
     if agent == "claude_code":
+        disallowed = None if allow_shell else list(CLAUDE_CODE_NO_SHELL)
+        if claude_account:
+            if allow_shell:
+                raise ValueError("claude_account cannot be combined with allow_shell: the token is a file in the container")
+            disallowed = CLAUDE_CODE_NO_SHELL + CLAUDE_CODE_NO_FILES
+            setup.append(use_local_claude_token())
+            if continue_from:
+                setup.append(continue_claude_session(continue_from, runs_dir))
+            cleanup = _cleanup_claude
+            compose = SANDBOX_COMPOSE_CLAUDE
         solver = inspect_swe.claude_code(
-            system_prompt=instructions, bridged_tools=[tools], attempts=attempts, version=agent_version,
-            disallowed_tools=None if allow_shell else CLAUDE_CODE_NO_SHELL, model_config=agent_model,
+            system_prompt=instructions, bridged_tools=[tools], attempts=attempts,
+            version="sandbox" if claude_account else agent_version,
+            disallowed_tools=disallowed, model_config=agent_model,
         )
     elif agent == "codex_cli":
         overrides: dict[str, str] = {}
@@ -666,7 +926,7 @@ def mota50_cli(
         solver = inspect_swe.opencode(system_prompt=instructions, bridged_tools=[tools], attempts=attempts, version=agent_version)
 
     return Task(
-        dataset=[Sample(id="tower50", input=CONTINUED if continue_from else "Begin. Start by calling the tower tool with the command \"show\".")],
+        dataset=[Sample(id="tower50", input=(CONTINUED + (" " + continue_message if continue_message else "")) if continue_from else "Begin. Start by calling the tower tool with the command \"show\".")],
         setup=setup,
         solver=solver,
         cleanup=cleanup,
@@ -679,7 +939,8 @@ def mota50_cli(
         metadata={
             "tower": "h5mota 51 (50层魔塔 Ver 3.0)", "condition": "pure edition, normal ending",
             "target_floor": target_floor, "agent": agent, "allow_shell": allow_shell,
-            "codex_account": codex_account,
+            "codex_account": codex_account, "claude_account": claude_account,
+            "explain": explain, "hints": hints, "hint_model": hint_model if hints else None,
         },
         version=1,
     )

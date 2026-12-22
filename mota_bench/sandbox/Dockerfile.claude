@@ -1,0 +1,20 @@
+# Container for Claude Code signed in with an account instead of an API model.
+# Like the others it holds nothing of the game.
+FROM node:22-bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates git \
+ && rm -rf /var/lib/apt/lists/*
+ARG CLAUDE_CODE_VERSION=2.1.327
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+ && mv "$(readlink -f /usr/local/bin/claude)" /usr/local/lib/claude-real \
+ && rm /usr/local/bin/claude
+# inspect_swe points Claude Code at Inspect's model bridge, through the environment and
+# through an apiKeyHelper it writes into settings.json before every launch. This wrapper
+# takes both away again, so that Claude Code talks to its own backend with the token in
+# ~/.claude-oauth-token. The token never passes through Inspect.
+COPY claude-account.sh /usr/local/bin/claude
+RUN chmod 755 /usr/local/bin/claude && claude --version
+RUN useradd -m -s /bin/bash player
+USER player
+WORKDIR /home/player
+CMD ["tail", "-f", "/dev/null"]

@@ -1,0 +1,11 @@
+services:
+  default:
+    image: mota-bench-claude:2.1.327
+    build:
+      context: .
+      dockerfile: Dockerfile.claude
+    init: true
+    # This container has network access: signed in with an account, Claude Code talks to
+    # its own backend directly. Its shell, file and web tools are switched off.
+    cpus: 2.0
+    mem_limit: 4gb
